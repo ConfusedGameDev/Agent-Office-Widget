@@ -1,0 +1,11 @@
+# Blender autosave/backup files
+*.blend1
+*.blend2
+
+# Node / build
+node_modules/
+dist/
+out/
+
+# Spike hook payloads (contain tool inputs)
+spike/logs/

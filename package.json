@@ -1,0 +1,32 @@
+{
+  "name": "agent-office-widget",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A tiny 3D office where each Claude Code session is a worker at a desk.",
+  "author": "ConfusedGameDev",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "engine": "node src/main.ts",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "replay": "node tools/replay.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "electron": "^45.6.0",
+    "electron-vite": "^6.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "main": "out/main/index.js"
+}

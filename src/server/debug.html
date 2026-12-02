@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Office: state debug</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f6f4; --fg: #1d1d1b; --muted: #77756f; --line: #ddd9d0; --row: #fff; --hand: #d9483b; --dance: #5bbf4a; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #18181a; --fg: #ececea; --muted: #94928c; --line: #2e2e31; --row: #202023; } }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  #badge { font-size: 20px; font-variant-numeric: tabular-nums; }
+  #status { margin-left: auto; color: var(--muted); font-size: 12px; }
+  table { border-collapse: collapse; width: 100%; }
+  th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--row); vertical-align: top; }
+  tr.sub td:first-child { padding-left: 34px; }
+  tr.sub td { font-size: 13px; }
+  tr.attn td { box-shadow: inset 3px 0 0 var(--hand); }
+  tr.done td { box-shadow: inset 3px 0 0 var(--dance); }
+  tr { cursor: pointer; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 8px; vertical-align: -1px; }
+  .state { font-weight: 600; white-space: nowrap; }
+  .muted { color: var(--muted); }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .clip { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #empty { padding: 40px 20px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Office: state debug</h1>
+  <span id="badge"></span>
+  <span id="status">connecting…</span>
+</header>
+<table>
+  <thead><tr><th>Agent</th><th>State</th><th>For</th><th>Tool</th><th>Desk</th><th>Task</th><th>Model / context</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<div id="empty" hidden>No agents yet. Start or use a Claude Code session.</div>
+<script>
+const ICON = { arriving: '🚶', idle: '🪑', thinking: '🤔', reading: '📄', typing: '⌨️', running: '▶️', delegating: '👉',
+  error: '😵', raiseHand: '🙋', escalated: '🛎️', dancing: '💃', fistPump: '✊', leaving: '💼' };
+let snap = null;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const ago = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`; };
+const k = (n) => n == null ? '' : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
+
+function render() {
+  if (!snap) return;
+  const c = snap.counts;
+  document.getElementById('badge').textContent = `${c.raiseHand} 🙋 · ${c.dancing} 💃 · ${c.working} ⌨`;
+  document.getElementById('empty').hidden = snap.agents.length > 0;
+  document.getElementById('rows').innerHTML = snap.agents.map((a) => {
+    const sub = a.kind === 'subagent';
+    const cls = [sub && 'sub', (a.state === 'raiseHand' || a.state === 'escalated') && 'attn', a.state === 'dancing' && 'done'].filter(Boolean).join(' ');
+    const place = sub ? (a.cubicleId == null ? 'table' : `cubicle ${a.cubicleId + 1}`) : (a.deskId == null ? 'standing' : `desk ${a.deskId + 1}`);
+    const last = a.recentTools.at(-1);
+    const tool = a.tool ? `<span class="mono">${esc(a.tool)}</span>` : last ? `<span class="muted mono">${esc(last.tool)}${last.ok === false ? ' ✗' : ''}</span>` : '';
+    const task = esc(a.title || a.taskSummary || '');
+    const todos = a.todos?.length ? ` <span class="muted">(${a.todos.filter((t) => t.status === 'completed').length}/${a.todos.length} todos)</span>` : '';
+    const model = [a.model?.replace(/^claude-/, ''), a.contextTokens != null && `${k(a.contextTokens)} ctx`, a.permissionMode].filter(Boolean).join(' · ');
+    return `<tr class="${cls}" data-id="${esc(a.id)}" title="${esc(a.sessionId)}\n${esc(a.cwd)}\n${esc(a.taskSummary)}">
+      <td><span class="sw" style="background:${esc(a.colour)}"></span>${esc(a.label)}</td>
+      <td class="state">${ICON[a.state] ?? ''} ${esc(a.state)}${a.asleep ? ' 💤' : ''}</td>
+      <td class="muted">${ago(a.since)}</td>
+      <td>${tool}</td>
+      <td class="muted">${place}</td>
+      <td class="clip">${task}${todos}</td>
+      <td class="muted mono">${esc(model)}</td></tr>`;
+  }).join('');
+}
+
+document.getElementById('rows').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-id]');
+  if (tr) fetch(`/ack/${encodeURIComponent(tr.dataset.id)}`, { method: 'POST' });
+});
+
+const status = document.getElementById('status');
+const es = new EventSource('/stream');
+es.onopen = () => { status.textContent = 'live'; };
+es.onerror = () => { status.textContent = 'disconnected, retrying…'; };
+es.onmessage = (m) => { snap = JSON.parse(m.data); render(); };
+setInterval(render, 1000);
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+// Post a fake office scenario to a running engine/widget: one session per state worth seeing.
+// Usage: node tools/demo.ts [port]   (default 47800; use a spare port, e.g. AGENT_OFFICE_PORT=47801, to keep real sessions out)
+const port = Number(process.argv[2] ?? 47800);
+const url = `http://127.0.0.1:${port}/hook`;
+
+async function post(session: string, cwd: string, hook_event_name: string, fields: Record<string, unknown> = {}) {
+  await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: session, cwd, hook_event_name, ...fields }),
+  });
+}
+
+const sessions = [
+  { id: 'demo-ask', cwd: 'C:/Demo/NeedsYou' },
+  { id: 'demo-done', cwd: 'C:/Demo/Finished' },
+  { id: 'demo-busy', cwd: 'C:/Demo/Busy' },
+  { id: 'demo-think', cwd: 'C:/Demo/Thinking' },
+];
+
+for (const s of sessions) {
+  await post(s.id, s.cwd, 'SessionStart', { source: 'resume' });
+  await post(s.id, s.cwd, 'UserPromptSubmit', { prompt: `demo task for ${s.cwd}` });
+}
+
+const [ask, done, busy] = sessions;
+await post(ask.id, ask.cwd, 'PreToolUse', { tool_name: 'Bash', tool_use_id: 'd1', tool_input: { command: 'git push' } });
+await post(ask.id, ask.cwd, 'PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'git push' } });
+await post(done.id, done.cwd, 'Stop', { last_assistant_message: 'All done.' });
+await post(busy.id, busy.cwd, 'PreToolUse', { tool_name: 'Agent', tool_use_id: 'd2', tool_input: {} });
+for (const [i, type] of ['Explore', 'general-purpose'].entries()) {
+  await post(busy.id, busy.cwd, 'SubagentStart', { agent_id: `demo-sub-${i}`, agent_type: type });
+  await post(busy.id, busy.cwd, 'PreToolUse', { agent_id: `demo-sub-${i}`, agent_type: type, tool_name: i ? 'Bash' : 'Grep', tool_use_id: `ds${i}`, tool_input: {} });
+}
+console.log(`posted demo scenario to ${url}`);
