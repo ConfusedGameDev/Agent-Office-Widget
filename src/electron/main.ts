@@ -8,6 +8,7 @@ import { createRuntime, portInUseMessage, type Runtime } from '../runtime.ts';
 import { IPC, type WindowMode } from '../shared/ipc.ts';
 import { createTray, setTrayAlert } from './tray.ts';
 import { log } from './log.ts';
+import { focusTerminal, identifyHookClient, stopTerminalHelper, warmTerminalHelper } from './terminal.ts';
 import { WindowManager } from './window.ts';
 
 const PORT = Number(process.env.AGENT_OFFICE_PORT ?? 47800);
@@ -52,6 +53,7 @@ async function start() {
     port: PORT,
     token: process.env.AGENT_OFFICE_TOKEN,
     debugHtml,
+    onHookClient: identifyHookClient,
     onSnapshot: (s) => {
       wm?.send(IPC.snapshot, s);
       const escalated = s.agents.some((a) => a.state === 'escalated');
@@ -64,6 +66,7 @@ async function start() {
   });
   try {
     await runtime.start();
+    warmTerminalHelper();
   } catch (err) {
     dialog.showErrorBox('Agent Office', portInUseMessage(err, PORT));
     app.quit();
@@ -87,6 +90,10 @@ async function start() {
   ipcMain.on(IPC.fullscreen, () => wm?.toggleFullscreen());
   ipcMain.on(IPC.ack, (_e, id: unknown) => {
     if (typeof id === 'string') runtime?.acknowledge(id);
+  });
+  ipcMain.on(IPC.focusTerminal, (_e, id: unknown) => {
+    const agent = typeof id === 'string' ? runtime?.snapshot().agents.find((a) => a.id === id) : undefined;
+    if (agent) void focusTerminal(agent.sessionId); // sub-agents share their session's terminal
   });
 
   globalShortcut.register('Control+Alt+O', () => wm?.toggleVisible());
@@ -113,6 +120,10 @@ async function start() {
       const n = look.split(',').map(Number);
       setTimeout(() => void wm?.win.webContents.executeJavaScript(`window.__look([${n.slice(0, 3)}],[${n.slice(3, 6)}])`), Number(process.env.AGENT_OFFICE_CAPTURE_DELAY ?? 4000) - 500);
     }
+    const focus = process.env.AGENT_OFFICE_FOCUS; // session id: bring its terminal to the front
+    if (focus) setTimeout(() => void focusTerminal(focus), Number(process.env.AGENT_OFFICE_CAPTURE_DELAY ?? 4000) - 1500);
+    const open = process.env.AGENT_OFFICE_DETAILS; // agent id: open its details card for the capture
+    if (open) setTimeout(() => void wm?.win.webContents.executeJavaScript(`window.__details(${JSON.stringify(open)})`), Number(process.env.AGENT_OFFICE_CAPTURE_DELAY ?? 4000) - 700);
     setTimeout(async () => {
       console.log('debug', await wm!.win.webContents.executeJavaScript('JSON.stringify(window.__debug?.())').catch(String));
       const img = await wm!.win.webContents.capturePage();
@@ -136,5 +147,6 @@ app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   runtime?.stop();
+  stopTerminalHelper();
   tray?.destroy();
 });

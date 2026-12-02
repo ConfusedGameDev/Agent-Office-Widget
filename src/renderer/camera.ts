@@ -1,6 +1,6 @@
 // Camera rig (PRD §3). Orbits a point over the office centre.
 // Widget: default ~35° down, drag within ±25° yaw / ±10° pitch, limited zoom, eases back 2 s after the cursor leaves.
-// Full mode: wide orbit, no ease-back.
+// Full mode: wide orbit, no ease-back; Tab switches to a free fly camera (WASD + Q/E, drag to look).
 import * as THREE from 'three';
 import type { WindowMode } from '../shared/ipc.ts';
 import { FLOOR, FRAMING } from './layout.ts';
@@ -22,6 +22,11 @@ const LIMITS: Record<WindowMode, Limits> = {
 
 const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, v));
 
+const FLY_SPEED = 3; // m/s, ×3 with Shift
+// Roomy enough for where the orbit camera can be (fly starts there), tight enough not to get lost.
+const FLY_BOUNDS = { x: [FLOOR.minX - 12, FLOOR.maxX + 12] as [number, number], y: [0.4, 25] as [number, number], z: [FLOOR.minZ - 12, FLOOR.maxZ + 22] as [number, number] };
+const FLY_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ShiftLeft', 'ShiftRight']);
+
 export class CameraRig {
   readonly camera = new THREE.PerspectiveCamera(28, 1.5, 0.1, 200);
   private target = new THREE.Vector3(0, 0.4, 0.2);
@@ -34,6 +39,40 @@ export class CameraRig {
   private returnAt = 0;
   /** Dev capture hook: a fixed camera that update() leaves alone. */
   private pinned = false;
+  /** Full mode free camera. */
+  private flying = false;
+  private flyYaw = 0;
+  private flyPitch = 0;
+  private keys = new Set<string>();
+  private moveDir = new THREE.Vector3();
+
+  get fly() {
+    return this.flying;
+  }
+
+  /** Tab in full mode. Fly starts where the orbit camera is, looking the same way. */
+  toggleFly() {
+    if (this.mode !== 'full') return;
+    this.flying = !this.flying;
+    this.keys.clear();
+    if (this.flying) {
+      const dir = this.camera.getWorldDirection(new THREE.Vector3());
+      this.flyYaw = Math.atan2(-dir.x, -dir.z);
+      this.flyPitch = Math.asin(clamp(dir.y, [-1, 1]));
+    }
+  }
+
+  /** A key went down or up; true when the fly camera uses it. */
+  key(code: string, down: boolean) {
+    if (!this.flying || !FLY_KEYS.has(code)) return false;
+    if (down) this.keys.add(code);
+    else this.keys.delete(code);
+    return true;
+  }
+
+  releaseKeys() {
+    this.keys.clear();
+  }
 
   pin(eye: number[], target: number[]) {
     this.pinned = true;
@@ -43,6 +82,8 @@ export class CameraRig {
 
   setMode(mode: WindowMode) {
     this.mode = mode;
+    this.flying = false;
+    this.keys.clear();
     this.goal = { yaw: 0, pitch: DEFAULT_PITCH, zoom: 1 };
     this.returnAt = 0;
   }
@@ -92,6 +133,11 @@ export class CameraRig {
   }
 
   drag(dxPx: number, dyPx: number) {
+    if (this.flying) {
+      this.flyYaw -= dxPx * 0.004;
+      this.flyPitch = clamp(this.flyPitch - dyPx * 0.004, [-80 * DEG, 80 * DEG]);
+      return;
+    }
     const l = LIMITS[this.mode];
     this.goal.yaw = clamp(this.goal.yaw - dxPx * 0.006, l.yaw);
     this.goal.pitch = clamp(this.goal.pitch + dyPx * 0.006, l.pitch);
@@ -99,6 +145,11 @@ export class CameraRig {
   }
 
   wheel(deltaY: number) {
+    if (this.flying) {
+      this.camera.position.addScaledVector(this.camera.getWorldDirection(this.moveDir), -deltaY * 0.004);
+      this.clampFly();
+      return;
+    }
     this.goal.zoom = clamp(this.goal.zoom * Math.exp(deltaY * 0.0012), LIMITS[this.mode].zoom);
     this.returnAt = 0;
   }
@@ -115,6 +166,7 @@ export class CameraRig {
   /** Returns true while the camera is still moving (so the caller keeps rendering). */
   update(dt: number, now: number): boolean {
     if (this.pinned) return false;
+    if (this.flying) return this.updateFly(dt);
     if (this.returnAt && now >= this.returnAt) {
       this.goal = { yaw: 0, pitch: DEFAULT_PITCH, zoom: 1 };
       this.returnAt = 0;
@@ -131,5 +183,28 @@ export class CameraRig {
     );
     this.camera.lookAt(this.target);
     return Math.abs(this.goal.yaw - this.yaw) + Math.abs(this.goal.pitch - this.pitch) + Math.abs(this.goal.zoom - this.zoom) > 1e-4;
+  }
+
+  private clampFly() {
+    const p = this.camera.position;
+    p.set(clamp(p.x, FLY_BOUNDS.x), clamp(p.y, FLY_BOUNDS.y), clamp(p.z, FLY_BOUNDS.z));
+  }
+
+  private updateFly(dt: number): boolean {
+    const k = this.keys;
+    const fwd = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
+    const side = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    const lift = (k.has('KeyE') ? 1 : 0) - (k.has('KeyQ') ? 1 : 0);
+    // Walk on the horizontal plane (like a game), Q/E straight down/up.
+    const sin = Math.sin(this.flyYaw);
+    const cos = Math.cos(this.flyYaw);
+    this.moveDir.set(-sin * fwd + cos * side, lift, -cos * fwd - sin * side);
+    if (this.moveDir.lengthSq() > 0) {
+      const speed = FLY_SPEED * (k.has('ShiftLeft') || k.has('ShiftRight') ? 3 : 1);
+      this.camera.position.addScaledVector(this.moveDir.normalize(), speed * dt);
+      this.clampFly();
+    }
+    this.camera.rotation.set(this.flyPitch, this.flyYaw, 0, 'YXZ');
+    return this.moveDir.lengthSq() > 0;
   }
 }

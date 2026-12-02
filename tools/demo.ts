@@ -32,6 +32,24 @@ for (const [i, type] of ['Explore', 'general-purpose'].entries()) {
   await post(busy.id, busy.cwd, 'SubagentStart', { agent_id: `demo-sub-${i}`, agent_type: type });
   await post(busy.id, busy.cwd, 'PreToolUse', { agent_id: `demo-sub-${i}`, agent_type: type, tool_name: i ? 'Bash' : 'Grep', tool_use_id: `ds${i}`, tool_input: {} });
 }
+// The thinking session gets a history for the details card / inspect panel: todos and finished tools.
+const think = sessions[3];
+const todos = [
+  { content: 'Read the layout module', status: 'completed', activeForm: 'Reading' },
+  { content: 'Add the details card', status: 'in_progress', activeForm: 'Adding' },
+  { content: 'Wire terminal focus', status: 'pending', activeForm: 'Wiring' },
+];
+const history: [string, Record<string, unknown>, boolean][] = [
+  ['TodoWrite', { todos }, true],
+  ['Read', { file_path: 'C:/Demo/Thinking/src/layout.ts' }, true],
+  ['Grep', { pattern: 'deskSeat', path: 'src' }, true],
+  ['Bash', { command: 'npm test' }, false],
+  ['Edit', { file_path: 'C:/Demo/Thinking/src/details.ts' }, true],
+];
+for (const [i, [tool_name, tool_input, ok]] of history.entries()) {
+  await post(think.id, think.cwd, 'PreToolUse', { tool_name, tool_use_id: `h${i}`, tool_input });
+  await post(think.id, think.cwd, ok ? 'PostToolUse' : 'PostToolUseFailure', { tool_name, tool_use_id: `h${i}`, tool_input, tool_response: {}, error: ok ? undefined : 'exit 1' });
+}
 console.log(`posted demo scenario to ${url}`);
 
 // `node tools/demo.ts <port> escalate`: after the agents have sat down, the asking session escalates

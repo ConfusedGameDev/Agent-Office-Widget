@@ -15,6 +15,8 @@ export interface RuntimeOptions {
   debugHtml?: string;
   /** Called with a fresh snapshot whenever anything visible changed. */
   onSnapshot?: (s: Snapshot) => void;
+  /** A hook arrived and its process is still connected on `clientPort` (terminal focus lookup). */
+  onHookClient?: (sessionId: string, clientPort: number, serverPort: number) => Promise<unknown> | undefined;
 }
 
 export interface Runtime {
@@ -31,12 +33,13 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
 
   const server = createEventServer(
     {
-      onHook(payload) {
+      onHook(payload, client) {
         const now = Date.now();
         const ev = normalizeHook(payload, now);
         if (!ev) return;
         engine.ingest(ev, now);
         publish(now);
+        return opts.onHookClient?.(ev.sessionId, client.port, opts.port);
       },
       onAck: (id) => acknowledge(id),
       snapshot: () => engine.snapshot(Date.now()),

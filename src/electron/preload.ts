@@ -15,6 +15,7 @@ const api: OfficeApi = {
   setMode: (mode) => ipcRenderer.send(IPC.setMode, mode),
   toggleFullscreen: () => ipcRenderer.send(IPC.fullscreen),
   acknowledge: (id) => ipcRenderer.send(IPC.ack, id),
+  focusTerminal: (id) => ipcRenderer.send(IPC.focusTerminal, id),
 };
 
 contextBridge.exposeInMainWorld('office', api);

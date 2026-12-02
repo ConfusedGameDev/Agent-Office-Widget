@@ -11,6 +11,8 @@ export interface OfficeApi {
   setMode(mode: WindowMode): void;
   toggleFullscreen(): void;
   acknowledge(agentId: string): void;
+  /** Bring the agent's terminal window to the front (sub-agents: their session's). */
+  focusTerminal(agentId: string): void;
 }
 
 export const IPC = {
@@ -21,4 +23,5 @@ export const IPC = {
   fullscreen: 'office:fullscreen',
   ack: 'office:ack',
   ready: 'office:ready',
+  focusTerminal: 'office:focus-terminal',
 } as const;

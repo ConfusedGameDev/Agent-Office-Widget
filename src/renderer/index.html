@@ -21,21 +21,64 @@
   }
   body.full #topbar { display: flex; }
   #topbar b { color: #f3f1ec; font-weight: 600; }
+  #topbar #fly { color: #ffd166; }
+  #topbar #fly[hidden] { display: none; }
   #topbar .spacer { flex: 1; }
   #topbar button {
     -webkit-app-region: no-drag; background: #2c2f35; color: #f3f1ec; border: 0; border-radius: 6px;
     padding: 4px 10px; font: inherit; cursor: pointer;
   }
   #topbar button:hover { background: #3a3e45; }
+  /* Details: a card over the agent in the widget (no pointer events: clicks reach the scene), the
+     inspect panel on the right in full mode. */
+  #details {
+    position: fixed; width: 210px; padding: 7px 9px; border-radius: 8px; box-sizing: border-box;
+    background: rgba(24, 26, 30, 0.88); color: #e9e6df; font-size: 11px; line-height: 1.35;
+    pointer-events: none; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); visibility: hidden;
+  }
+  #details[hidden] { display: none; }
+  #details .head { display: flex; align-items: center; gap: 6px; }
+  #details .head b { color: #fff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  #details .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px rgba(255,255,255,0.35); }
+  #details .state { color: #b9d8ff; margin-top: 2px; }
+  #details .task { margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #details .todo { margin-top: 3px; color: #c9c6be; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #details.panel {
+    left: auto !important; top: 34px !important; right: 0; bottom: 0; width: 330px; border-radius: 0; padding: 14px 16px;
+    font-size: 13px; overflow-y: auto; pointer-events: auto; visibility: visible; background: rgba(26, 28, 32, 0.96);
+    user-select: text;
+  }
+  #details.panel .head b { font-size: 15px; }
+  #details.panel .task { -webkit-line-clamp: 6; margin-top: 8px; }
+  #details .close { background: none; border: 0; color: #c9c6be; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  #details .close:hover { color: #fff; }
+  #details dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 12px 0 0; font-size: 12px; }
+  #details dt { color: #8d8a83; }
+  #details dd { margin: 0; overflow-wrap: anywhere; }
+  #details h4 { margin: 14px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: #8d8a83; font-weight: 600; }
+  #details ul { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+  #details .todos li { padding: 2px 0 2px 18px; position: relative; }
+  #details .todos li::before { content: '○'; position: absolute; left: 2px; color: #8d8a83; }
+  #details .todos li.in_progress::before { content: '◐'; color: #ffd166; }
+  #details .todos li.completed { color: #8d8a83; text-decoration: line-through; }
+  #details .todos li.completed::before { content: '●'; color: #5fd38d; }
+  #details .tools li { display: flex; gap: 6px; padding: 2px 0; white-space: nowrap; }
+  #details .tools .sum { flex: 1; overflow: hidden; text-overflow: ellipsis; color: #c9c6be; }
+  #details .tools .when { color: #8d8a83; }
+  #details .tools .mark { color: #5fd38d; width: 10px; }
+  #details .tools li.bad .mark { color: #ff6a5a; }
+  #details .hint { margin-top: 16px; color: #8d8a83; font-size: 11px; }
 </style>
 </head>
 <body>
 <div id="topbar">
-  <b>Agent Office</b><span>drag to orbit · wheel to zoom · F11 fullscreen · Esc back to widget</span>
+  <b>Agent Office</b><span>drag to orbit · wheel to zoom · Tab free camera · F11 fullscreen · Esc back to widget</span>
+  <span id="fly" hidden>Free camera: WASD move · Q/E down/up · Shift faster · drag to look · Tab to orbit</span>
   <span class="spacer"></span>
   <button id="back" type="button">Back to widget</button>
 </div>
 <div id="badge"></div>
+<div id="details" hidden></div>
 <script type="module" src="./main.ts"></script>
 </body>
 </html>

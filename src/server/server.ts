@@ -1,5 +1,6 @@
 // Event server (PRD §5.1, §10). Binds to 127.0.0.1 only.
-//   POST /hook      hook payloads (answered 204 at once, never holds up Claude Code)
+//   POST /hook      hook payloads (answered 204; hooks are async, so a short hold for the
+//                   terminal lookup never holds up Claude Code)
 //   GET  /          debug page
 //   GET  /state     current snapshot as JSON
 //   GET  /stream    snapshots as server-sent events
@@ -9,9 +10,12 @@ import fs from 'node:fs';
 import type { Snapshot } from '../core/types.ts';
 
 const MAX_BODY = 32 * 1024 * 1024; // Write/Edit hooks carry whole files
+/** Longest we keep a hook's connection open for onHook's promise (curl gives up at 2 s). */
+const MAX_HOLD_MS = 1700;
 
 export interface ServerHandlers {
-  onHook(payload: unknown): void;
+  /** May return a promise: the 204 waits for it (capped), keeping the hook's process alive meanwhile. */
+  onHook(payload: unknown, client: { port: number }): void | Promise<unknown>;
   onAck(agentId: string): boolean;
   snapshot(): Snapshot;
 }
@@ -43,13 +47,20 @@ export function createEventServer(h: ServerHandlers, opts: { token?: string; deb
         if (size <= MAX_BODY) chunks.push(c);
       });
       req.on('end', () => {
-        res.writeHead(204).end();
-        if (size > MAX_BODY) return;
+        const done = () => res.writeHead(204).end();
+        if (size > MAX_BODY) return done();
+        let hold: void | Promise<unknown> = undefined;
         try {
-          h.onHook(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          hold = h.onHook(JSON.parse(Buffer.concat(chunks).toString('utf8')), { port: req.socket.remotePort ?? 0 });
         } catch (err) {
           console.warn('bad hook payload:', (err as Error).message);
         }
+        if (!hold) return done();
+        const cap = setTimeout(done, MAX_HOLD_MS);
+        hold.finally(() => {
+          clearTimeout(cap);
+          if (!res.headersSent) done();
+        });
       });
       return;
     }

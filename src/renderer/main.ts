@@ -4,6 +4,7 @@ import type { AgentView, Snapshot } from '../core/types.ts';
 import type { OfficeApi, WindowMode } from '../shared/ipc.ts';
 import { Actor, Motion } from './actors.ts';
 import { CameraRig } from './camera.ts';
+import { Details } from './details.ts';
 import { loadAssets, type Assets } from './assets.ts';
 import { buildModelOffice, buildOffice, type Office } from './office.ts';
 import { OfficeFx } from './officeFx.ts';
@@ -45,6 +46,8 @@ let nextArrivalAt = 0;
 const prevState = new Map<string, AgentView['state']>();
 const rig = new CameraRig();
 const actors = new Map<string, Actor>();
+const details = new Details(document.getElementById('details')!);
+details.onChange = () => wake();
 
 let mode: WindowMode = 'widget';
 let firstSnapshot = true;
@@ -87,6 +90,7 @@ function apply(s: Snapshot) {
   firstSnapshot = false;
   updateDesks(s.agents);
   updateBadge(s);
+  details.update(s.agents);
   wake();
 }
 
@@ -118,6 +122,8 @@ function setMode(m: WindowMode) {
   document.body.classList.toggle('full', m === 'full');
   renderer.setPixelRatio(m === 'full' ? Math.min(2, window.devicePixelRatio) : 1);
   rig.setMode(m);
+  details.setMode(m);
+  flyHint.hidden = true;
   interactive = null;
   resize();
 }
@@ -164,10 +170,12 @@ window.addEventListener('mousemove', (e) => {
   if (mode !== 'widget') return;
   const over = overDiorama(e);
   setInteractive(over || dragging);
+  details.cursorInside(true);
   if (over) rig.cursorEntered();
   else if (!dragging) rig.cursorLeft(performance.now()); // the idle check picks up the ease-back
 });
 document.addEventListener('mouseleave', () => {
+  details.cursorInside(false);
   if (dragging) return;
   setInteractive(false);
   rig.cursorLeft(performance.now());
@@ -192,7 +200,10 @@ canvas.addEventListener('pointerup', (e) => {
   canvas.releasePointerCapture(e.pointerId);
   if (moved < 4) {
     const id = actorAt(e);
-    if (id) api.acknowledge(id); // M5 also brings its terminal to the front
+    const v = id ? lastSnapshot?.agents.find((a) => a.id === id) : undefined;
+    if (id) api.acknowledge(id);
+    if (v) details.open(v);
+    else details.close();
   }
   if (mode === 'widget' && !overDiorama(e)) {
     setInteractive(false);
@@ -200,7 +211,9 @@ canvas.addEventListener('pointerup', (e) => {
   }
 });
 canvas.addEventListener('dblclick', (e) => {
-  if (mode === 'widget' && !actorAt(e)) api.setMode('full');
+  const id = actorAt(e);
+  if (id) api.focusTerminal(id);
+  else if (mode === 'widget') api.setMode('full');
 });
 canvas.addEventListener(
   'wheel',
@@ -211,13 +224,32 @@ canvas.addEventListener(
   },
   { passive: false },
 );
+window.addEventListener('keyup', (e) => {
+  if (rig.key(e.code, false)) wake();
+});
+window.addEventListener('blur', () => rig.releaseKeys());
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && mode === 'full') api.setMode('widget');
+  if (mode === 'full' && e.key === 'Tab') {
+    e.preventDefault();
+    rig.toggleFly();
+    flyHint.hidden = !rig.fly;
+    wake();
+    return;
+  }
+  if (rig.key(e.code, true)) {
+    e.preventDefault();
+    wake();
+  }
+  if (e.key === 'Escape') {
+    if (details.id) details.close();
+    else if (mode === 'full') api.setMode('widget');
+  }
   if (e.key === 'F11') {
     e.preventDefault();
     api.toggleFullscreen();
   }
 });
+const flyHint = document.getElementById('fly')!;
 document.getElementById('back')!.addEventListener('click', () => api.setMode('widget'));
 
 // ---------------------------------------------------------------- loop
@@ -254,6 +286,7 @@ function frame() {
     if ((motion !== Motion.Still || dirty) && !contextLost) {
       renderer.render(scene, rig.camera);
       dirty = false;
+      placeDetails();
     }
   } catch (err) {
     // A throwing frame must not end the loop (the widget would freeze for good). Log each error once.
@@ -265,6 +298,18 @@ function frame() {
   } finally {
     schedule(motion);
   }
+}
+
+const headPos = new THREE.Vector3();
+/** Keep the widget card over its agent's head. */
+function placeDetails() {
+  const a = details.id ? actors.get(details.id) : undefined;
+  if (!a) return details.place(null);
+  headPos.copy(a.group.position);
+  headPos.y += 1.55 * a.group.scale.y;
+  headPos.project(rig.camera);
+  const visible = headPos.z < 1 && Math.abs(headPos.x) <= 1.1 && Math.abs(headPos.y) <= 1.1;
+  details.place(visible ? { x: ((headPos.x + 1) / 2) * window.innerWidth, y: ((1 - headPos.y) / 2) * window.innerHeight } : null);
 }
 
 // GPU context loss (driver reset, GPU memory pressure, another app hogging the GPU) blanks the canvas.
@@ -319,7 +364,11 @@ document.addEventListener('visibilitychange', () => {
   restart();
 });
 
-// Dev capture hook in main: __look pins the camera, __debug reports state.
+// Dev capture hooks in main: __look pins the camera, __details opens a card, __debug reports state.
+(window as unknown as { __details: (id: string) => void }).__details = (id) => {
+  const v = lastSnapshot?.agents.find((a) => a.id === id);
+  if (v) details.open(v);
+};
 (window as unknown as { __look: (e: number[], t: number[]) => void }).__look = (e, t) => {
   rig.pin(e, t);
   wake();
