@@ -9,3 +9,9 @@ out/
 
 # Spike hook payloads (contain tool inputs)
 spike/logs/
+
+# Raw Blender exports; tools/optimize-assets.ts writes the shipped copies to assets/
+art/export/
+
+# Python bytecode from the Blender scripts
+__pycache__/

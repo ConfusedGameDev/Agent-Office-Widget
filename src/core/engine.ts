@@ -26,6 +26,8 @@ export interface EngineOptions {
   clearHandoverMs: number;
   /** No events and no transcript growth for this long: asleep (PRD §4 staleness). */
   staleMs: number;
+  /** Idle (or dancing, unacknowledged) with no activity this long: goes on break at the water cooler. */
+  breakMs: number;
   recentTools: number;
 }
 
@@ -37,6 +39,7 @@ export const DEFAULT_OPTIONS: EngineOptions = {
   leaveMs: 6_000,
   clearHandoverMs: 10_000,
   staleMs: 30 * 60_000,
+  breakMs: 2 * 60_000,
   recentTools: 10,
 };
 
@@ -85,6 +88,7 @@ interface Agent {
   transcriptPath?: string;
   recentTools: (ToolCall & { id?: string })[];
   shown: AgentState | null;
+  onBreak: boolean;
   since: number;
 }
 
@@ -370,6 +374,11 @@ export class StateEngine {
         this.dirty = true;
         continue;
       }
+      const brk = this.isOnBreak(a, now);
+      if (brk !== a.onBreak) {
+        a.onBreak = brk;
+        this.dirty = true;
+      }
       const s = this.computeState(a, now);
       if (s !== a.shown) {
         a.shown = s;
@@ -409,6 +418,12 @@ export class StateEngine {
     return latest.category;
   }
 
+  private isOnBreak(a: Agent, now: number) {
+    if (a.kind !== 'session' || a.leavingAt !== undefined || this.isAsleep(a, now)) return false;
+    if (a.shown !== 'idle' && a.shown !== 'dancing') return false;
+    return now - a.lastActivityAt > this.opts.breakMs;
+  }
+
   private isAsleep(a: Agent, now: number) {
     return a.kind === 'session' && !a.asks.size && now - a.lastActivityAt > this.opts.staleMs;
   }
@@ -446,6 +461,7 @@ export class StateEngine {
       cubicleId: a.cubicleId,
       state: a.shown ?? 'idle',
       asleep: this.isAsleep(a, now),
+      onBreak: a.onBreak,
       tool,
       taskSummary: a.taskSummary,
       title: a.title,
@@ -470,6 +486,7 @@ export class StateEngine {
       colour: '#9aa0a6',
       visibleAt,
       lastActivityAt: now,
+      onBreak: false,
       turnActive: false,
       inFlight: new Map(),
       asks: new Set(),

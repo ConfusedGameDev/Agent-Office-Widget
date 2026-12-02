@@ -1,5 +1,5 @@
 // Post a fake office scenario to a running engine/widget: one session per state worth seeing.
-// Usage: node tools/demo.ts [port]   (default 47800; use a spare port, e.g. AGENT_OFFICE_PORT=47801, to keep real sessions out)
+// Usage: node tools/demo.ts [port] [escalate]   (default 47800; use a spare port, e.g. AGENT_OFFICE_PORT=47801, to keep real sessions out)
 const port = Number(process.argv[2] ?? 47800);
 const url = `http://127.0.0.1:${port}/hook`;
 
@@ -33,3 +33,11 @@ for (const [i, type] of ['Explore', 'general-purpose'].entries()) {
   await post(busy.id, busy.cwd, 'PreToolUse', { agent_id: `demo-sub-${i}`, agent_type: type, tool_name: i ? 'Bash' : 'Grep', tool_use_id: `ds${i}`, tool_input: {} });
 }
 console.log(`posted demo scenario to ${url}`);
+
+// `node tools/demo.ts <port> escalate`: after the agents have sat down, the asking session escalates
+// (walks to reception, rings the bell, the tray flashes).
+if (process.argv.includes('escalate')) {
+  await new Promise((r) => setTimeout(r, 6000));
+  await post(ask.id, ask.cwd, 'Notification', { notification_type: 'idle_prompt' });
+  console.log('escalated', ask.id);
+}

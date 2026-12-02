@@ -1,0 +1,139 @@
+{
+  "SK_Termi": {
+    "file": "SK_Termi.glb",
+    "nodes": [
+      "antenna",
+      "socket_head_top",
+      "head",
+      "neck",
+      "hand.L",
+      "forearm.L",
+      "upper_arm.L",
+      "shoulder.L",
+      "socket_hand_R",
+      "hand.R",
+      "forearm.R",
+      "upper_arm.R",
+      "shoulder.R",
+      "chest",
+      "spine",
+      "foot.L",
+      "shin.L",
+      "thigh.L",
+      "foot.R",
+      "shin.R",
+      "thigh.R",
+      "hips",
+      "root",
+      "SK_Termi",
+      "SK_Termi_Rig"
+    ],
+    "clips": {
+      "dance_a": {
+        "seconds": 2
+      },
+      "fist_pump": {
+        "seconds": 1.5
+      },
+      "idle_stand": {
+        "seconds": 2
+      },
+      "raise_hand_loop": {
+        "seconds": 1.5
+      },
+      "raise_hand_start": {
+        "seconds": 0.417
+      },
+      "sit_down": {
+        "seconds": 0.792
+      },
+      "sit_idle": {
+        "seconds": 3
+      },
+      "sit_read": {
+        "seconds": 3
+      },
+      "sit_think": {
+        "seconds": 2
+      },
+      "sit_type": {
+        "seconds": 1
+      },
+      "sit_type_fast": {
+        "seconds": 0.583
+      },
+      "stand_up": {
+        "seconds": 0.792
+      },
+      "walk": {
+        "seconds": 1
+      }
+    },
+    "sockets": [
+      "socket_head_top",
+      "socket_hand_R"
+    ]
+  },
+  "SM_OfficeProps": {
+    "file": "SM_OfficeProps.glb",
+    "nodes": [
+      "SM_Bookshelf",
+      "SM_BoxStack",
+      "SM_Briefcase",
+      "SM_CeilingLight",
+      "SM_CoffeeTable",
+      "SM_ConferenceTable",
+      "SM_Copier",
+      "SM_Couch",
+      "SM_CubicleDesk",
+      "SM_CubiclePartition",
+      "SM_Desk",
+      "SM_DeskLamp",
+      "SM_DeskMonitor",
+      "SM_Door",
+      "SM_Elevator_DoorL",
+      "SM_Elevator_DoorR",
+      "SM_Elevator",
+      "SM_FilingCabinet",
+      "SM_Fridge",
+      "SM_Keyboard",
+      "SM_KitchenCounter",
+      "SM_LowShelf",
+      "SM_MeetingRoomGlass",
+      "SM_Mouse",
+      "SM_Mug",
+      "SM_NamePlate",
+      "SM_OfficeChair_Seat",
+      "SM_OfficeChair",
+      "SM_Paper",
+      "SM_Plant",
+      "SM_ReceptionCounter",
+      "SM_RoundTable",
+      "SM_ServiceBell",
+      "SM_StandingTable",
+      "SM_VendingMachine",
+      "SM_WallClock_HourHand",
+      "SM_WallClock_MinuteHand",
+      "SM_WallClock",
+      "SM_WaterCooler"
+    ],
+    "clips": {
+      "door_open_close": {
+        "seconds": 1.667
+      },
+      "bell_ding": {
+        "seconds": 0.333
+      }
+    },
+    "sockets": []
+  },
+  "SM_OfficeShell": {
+    "file": "SM_OfficeShell.glb",
+    "nodes": [
+      "SM_OfficeShell",
+      "SM_OfficeShell_Glass"
+    ],
+    "clips": {},
+    "sockets": []
+  }
+}

@@ -1,27 +1,73 @@
-// Agents as capsules (M2 stand-ins for Termi). Each actor follows its engine state:
-// it walks along layout routes to where the state says it should be (desk, reception, door),
-// then plays a simple procedural motion for the state. M4 swaps this for skinned clips.
+// One actor per agent. It walks (nav.ts) to where its engine state says it belongs (desk, cubicle,
+// reception, water cooler, elevator) and shows the state: a Termi model with clips and screen faces
+// once the assets have loaded (useModel), or a capsule with procedural motion as the fallback.
+// The capsule stays as the invisible click target either way.
 import * as THREE from 'three';
 import type { AgentState, AgentView } from '../core/types.ts';
+import type { Face } from './assetMaterials.ts';
+import type { Assets } from './assets.ts';
 import { Bubble } from './bubbles.ts';
-import { cubicleSeat, deskSeat, doorSpot, receptionSpot, tableSpot, walkPath, type Point, type Spot } from './layout.ts';
+import { breakSpot, cubicleSeat, deskSeat, entrySpot, overflowSpot, receptionSpot, type Point, type Spot } from './layout.ts';
+import { walkPath } from './nav.ts';
+import { Termi } from './termi.ts';
 
 const WALK_SPEED = 1.4; // m/s; PRD's 0.8 m/s makes cross-office arrivals ~15 s at widget scale
 const TURN_SPEED = 10;
 const BODY_H = 0.95;
-const SIT_DROP = 0.1; // seated heads must clear desk height (0.74 m)
+const SIT_DROP = 0.1; // capsule only: seated heads must clear desk height (0.74 m)
+/** Standing states at a seat (dance, fist pump) step this far back from the chair. */
+const STAND_BACK = 0.45;
 
-function homeSpot(v: AgentView, overflowIndex: number): Spot {
+/** How much drawing an actor needs this frame: none, a slow ambient loop, or full frame rate. */
+export const Motion = { Still: 0, Ambient: 1, Active: 2 } as const;
+export type Motion = (typeof Motion)[keyof typeof Motion];
+
+interface Look {
+  clip: string;
+  face: Face;
+  /** A standing clip: at a seat, the agent stands up beside the chair to play it. */
+  stand: boolean;
+  /** Slow loop: drawn at the ambient frame rate. */
+  ambient?: boolean;
+}
+
+/** PRD §4 "What you see", with M3's clips (missing ones fall back until M6: head scratch, point, wave, sip). */
+function lookFor(v: { state: AgentState; asleep: boolean; onBreak: boolean }): Look {
+  if (v.asleep) return { clip: 'sit_idle', face: 'sleeping', stand: false, ambient: true };
+  if (v.onBreak && v.state !== 'leaving') return { clip: 'idle_stand', face: 'neutral', stand: true, ambient: true };
+  switch (v.state) {
+    case 'thinking': return { clip: 'sit_think', face: 'thinking', stand: false };
+    case 'reading': return { clip: 'sit_read', face: 'reading', stand: false };
+    case 'typing': return { clip: 'sit_type', face: 'typing', stand: false };
+    case 'running': return { clip: 'sit_type_fast', face: 'typing', stand: false };
+    case 'delegating': return { clip: 'sit_think', face: 'focused', stand: false };
+    case 'error': return { clip: 'sit_think', face: 'error', stand: false };
+    case 'raiseHand': return { clip: 'raise_hand_loop', face: 'question', stand: false };
+    case 'escalated': return { clip: 'idle_stand', face: 'alert', stand: true };
+    case 'dancing': return { clip: 'dance_a', face: 'happy', stand: true };
+    case 'fistPump': return { clip: 'fist_pump', face: 'happy', stand: true };
+    case 'arriving':
+    case 'leaving': return { clip: 'idle_stand', face: 'neutral', stand: true, ambient: true };
+    default: return { clip: 'sit_idle', face: 'sleepy', stand: false, ambient: true }; // idle
+  }
+}
+
+function homeSpot(v: AgentView, index: number): Spot {
   if (v.kind === 'session' && v.deskId !== null) return deskSeat(v.deskId);
   if (v.kind === 'subagent' && v.cubicleId !== null) return cubicleSeat(v.cubicleId);
-  return tableSpot(overflowIndex);
+  return overflowSpot(index);
 }
 
-function spotFor(v: AgentView, overflowIndex: number): Spot {
-  if (v.state === 'leaving') return doorSpot;
+/** index: this agent's slot among those sharing a place (break spots, overflow chairs); see main.ts. */
+function spotFor(v: AgentView, index: number): Spot {
+  if (v.state === 'leaving') return entrySpot;
   if (v.state === 'escalated') return receptionSpot;
-  return homeSpot(v, overflowIndex);
+  if (v.onBreak) return breakSpot(index);
+  return homeSpot(v, index);
 }
+
+/** Standing next to a seat: a step back from the chair, same facing. */
+const standAt = (s: Spot): Spot => ({ x: s.x - Math.sin(s.face) * STAND_BACK, z: s.z - Math.cos(s.face) * STAND_BACK, face: s.face, seated: false });
 
 const angleLerp = (a: number, b: number, t: number) => {
   let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -32,28 +78,38 @@ const angleLerp = (a: number, b: number, t: number) => {
 export class Actor {
   readonly id: string;
   readonly group = new THREE.Group();
-  /** Click target (body + head). */
+  /** Click target (the capsule; invisible once the model is in). */
   readonly pickables: THREE.Object3D[] = [];
   private body: THREE.Mesh;
   private bodyMat: THREE.MeshLambertMaterial;
   private bubble = new Bubble();
   private scale: number;
+  private kind: AgentView['kind'];
+  private colour = '';
   private path: Point[] = [];
   private spot: Spot | undefined; // where it is or is heading
   private at: Spot | undefined; // where it has arrived
   private heading = 0;
   private phase = Math.random() * 10;
+  private termi: Termi | undefined;
+  private pose: 'sit' | 'stand' = 'stand';
+  /** A sit_down / stand_up is playing: hold position until it ends. */
+  private transitioning = false;
+  private look: Look = lookFor({ state: 'arriving', asleep: false, onBreak: false });
   state: AgentState = 'arriving';
   asleep = false;
+  onBreak = false;
   /** Set once the agent has left the snapshot and finished walking out. */
   gone = false;
   private removed = false;
+  /** Seconds before this agent steps out of the elevator (arrivals queue up instead of overlapping). */
+  private delay = 0;
 
   constructor(v: AgentView) {
     this.id = v.id;
+    this.kind = v.kind;
     this.scale = v.kind === 'subagent' ? 0.75 : 1;
     this.bodyMat = new THREE.MeshLambertMaterial({ color: v.colour, flatShading: true });
-    if (v.kind === 'subagent') this.bodyMat.color.lerp(new THREE.Color('#ffffff'), 0.35); // lighter casing (PRD §6)
     this.body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, BODY_H - 0.44, 3, 8), this.bodyMat);
     this.body.position.y = BODY_H / 2;
     // A dark "screen" on the front so facing direction reads.
@@ -67,19 +123,51 @@ export class Actor {
     this.pickables.push(this.body);
     this.body.userData.actorId = this.id;
     face.userData.actorId = this.id;
+    this.setColour(v.colour);
 
-    this.group.position.set(doorSpot.x, 0, doorSpot.z);
-    this.heading = Math.PI / 2;
+    this.group.position.set(entrySpot.x, 0, entrySpot.z);
+    this.heading = entrySpot.face;
+  }
+
+  /** Swap the capsule for a Termi (the capsule stays as the invisible click target). */
+  useModel(assets: Assets) {
+    if (this.termi) return;
+    const t = new Termi(assets);
+    this.termi = t;
+    t.setTint(this.colour);
+    t.setLight(this.kind === 'subagent');
+    this.body.visible = false;
+    this.body.position.y = BODY_H / 2;
+    this.body.rotation.x = 0;
+    this.group.add(t.root);
+    this.pose = !this.path.length && this.at?.seated ? 'sit' : 'stand';
+    this.transitioning = false;
+    t.setFace(this.look.face);
+    t.play(this.path.length ? 'walk' : this.clipForPose());
+  }
+
+  private setColour(colour: string) {
+    if (colour === this.colour) return;
+    this.colour = colour;
+    this.bodyMat.color.set(colour);
+    if (this.kind === 'subagent') this.bodyMat.color.lerp(new THREE.Color('#ffffff'), 0.35); // lighter casing (PRD §6)
+    this.termi?.setTint(colour);
   }
 
   /** Apply the latest engine view. */
-  update(v: AgentView, overflowIndex: number) {
+  update(v: AgentView, index: number) {
     this.state = v.state;
     this.asleep = v.asleep;
-    this.bodyMat.color.set(v.colour);
-    if (v.kind === 'subagent') this.bodyMat.color.lerp(new THREE.Color('#ffffff'), 0.35);
+    this.onBreak = v.onBreak;
+    this.setColour(v.colour);
     this.bubble.set(v.state, v.asleep);
-    this.goTo(spotFor(v, overflowIndex));
+    this.look = lookFor(v);
+    this.termi?.setFace(this.look.face);
+    this.goTo(this.target(spotFor(v, index)));
+  }
+
+  private target(s: Spot) {
+    return s.seated && this.look.stand ? standAt(s) : s;
   }
 
   /** The agent is no longer in the snapshot: walk out, then disappear. */
@@ -87,22 +175,25 @@ export class Actor {
     if (this.removed) return;
     this.removed = true;
     this.state = 'leaving';
+    this.look = lookFor({ state: 'leaving', asleep: false, onBreak: false });
     this.bubble.set('leaving', false);
-    this.goTo(doorSpot);
+    this.goTo(entrySpot);
   }
 
   /** Agents already present when the app starts appear in place instead of all walking in. */
-  teleport(v: AgentView, overflowIndex: number) {
-    const s = spotFor(v, overflowIndex);
+  teleport(v: AgentView, index: number) {
+    this.look = lookFor(v);
+    const s = this.target(spotFor(v, index));
     this.group.position.set(s.x, 0, s.z);
     this.heading = s.face;
     this.spot = this.at = s;
     this.path = [];
+    this.pose = s.seated ? 'sit' : 'stand';
   }
 
   private goTo(target: Spot) {
     if (this.spot === target || (this.spot && target.x === this.spot.x && target.z === this.spot.z)) return;
-    this.path = walkPath(this.at, target);
+    this.path = walkPath({ x: this.group.position.x, z: this.group.position.z }, target);
     this.spot = target;
     this.at = undefined;
   }
@@ -111,41 +202,125 @@ export class Actor {
     return this.path.length > 0;
   }
 
-  /** Advance one frame. Returns true if the actor moved or animates, i.e. the scene needs redrawing. */
-  tick(dt: number, t: number): boolean {
+  /** The look's clip if it fits the current pose, else the pose's resting clip. */
+  private clipForPose() {
+    const seatedClip = !this.look.stand;
+    if (this.pose === 'sit') return seatedClip ? this.look.clip : 'sit_idle';
+    return seatedClip ? 'idle_stand' : this.look.clip;
+  }
+
+  private transition(clip: 'sit_down' | 'stand_up', pose: 'sit' | 'stand') {
+    const t = this.termi!;
+    if (!t.has(clip)) {
+      this.pose = pose;
+      return;
+    }
+    this.transitioning = true;
+    t.play(clip, () => {
+      this.transitioning = false;
+      this.pose = pose;
+    });
+  }
+
+  /** Hold this agent in the elevator for a moment (see main.ts arrival queue). */
+  wait(seconds: number) {
+    this.delay = seconds;
+    this.group.visible = seconds <= 0;
+  }
+
+  /** Advance one frame. Returns how much redrawing the actor needs. */
+  tick(dt: number, t: number): Motion {
+    if (this.delay > 0) {
+      this.delay -= dt;
+      if (this.delay > 0) return Motion.Ambient;
+      this.group.visible = true;
+    }
+    return this.termi ? this.tickModel(dt) : this.tickCapsule(dt, t);
+  }
+
+  /** Walk along the path; true while walking. */
+  private stepPath(dt: number) {
     const p = this.group.position;
+    const next = this.path[0];
+    const dx = next.x - p.x;
+    const dz = next.z - p.z;
+    const dist = Math.hypot(dx, dz);
+    const step = WALK_SPEED * dt;
+    if (dist <= step) {
+      p.x = next.x;
+      p.z = next.z;
+      this.path.shift();
+      if (!this.path.length) {
+        this.at = this.spot;
+        if (this.spot === entrySpot && this.removed) this.gone = true;
+      }
+    } else {
+      p.x += (dx / dist) * step;
+      p.z += (dz / dist) * step;
+    }
+    if (dist > 1e-3) this.heading = angleLerp(this.heading, Math.atan2(dx, dz), Math.min(1, dt * TURN_SPEED));
+  }
+
+  private turnToSpot(dt: number) {
+    const s = this.at;
+    if (!s) return false;
+    this.heading = angleLerp(this.heading, s.face, Math.min(1, dt * TURN_SPEED * 0.6));
+    return Math.abs(((s.face - this.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 0.01;
+  }
+
+  private tickModel(dt: number): Motion {
+    const t = this.termi!;
+    let motion: Motion = Motion.Active;
+    if (this.transitioning) {
+      // Hold still while standing up / sitting down.
+    } else if (this.path.length) {
+      if (this.pose === 'sit') this.transition('stand_up', 'stand');
+      else {
+        t.play('walk');
+        this.stepPath(dt);
+      }
+    } else {
+      const turning = this.turnToSpot(dt);
+      if (this.at?.seated && this.pose === 'stand') this.transition('sit_down', 'sit');
+      else if (!this.at?.seated && this.pose === 'sit') this.transition('stand_up', 'stand');
+      else {
+        const clip = this.clipForPose();
+        if (clip === 'raise_hand_loop' && !t.playing.startsWith('raise_hand')) t.play('raise_hand_start', () => t.play('raise_hand_loop'));
+        else if (!(clip === 'raise_hand_loop' && t.playing === 'raise_hand_start')) t.play(clip);
+        if (!turning && this.look.ambient) motion = Motion.Ambient;
+        if (!turning && this.gone) motion = Motion.Still;
+      }
+    }
+    t.update(dt);
+    this.group.rotation.y = this.heading;
+    this.placeBubble(this.pose === 'sit' ? 0.88 : 1.12, 0, performance.now() / 1000);
+    return motion;
+  }
+
+  private placeBubble(top: number, bob: number, t: number) {
+    // Attention bubbles pulse so they catch the eye.
+    const big = this.bubble.big;
+    const pulse = big ? 1 + Math.sin(t * 6) * 0.08 : 1;
+    const size = ((big ? 0.95 : 0.5) * pulse) / this.scale;
+    this.bubble.sprite.scale.set(size, size, 1);
+    this.bubble.sprite.position.y = top + bob + (big ? 0.6 : 0.4) / this.scale;
+  }
+
+  private tickCapsule(dt: number, t: number): Motion {
     let bob = 0;
     let lean = 0;
     let spin = 0;
     let y = 0;
-
+    let turning = false;
     if (this.path.length) {
-      const next = this.path[0];
-      const dx = next.x - p.x;
-      const dz = next.z - p.z;
-      const dist = Math.hypot(dx, dz);
-      const step = WALK_SPEED * dt;
-      if (dist <= step) {
-        p.x = next.x;
-        p.z = next.z;
-        this.path.shift();
-        if (!this.path.length) {
-          this.at = this.spot;
-          if (this.spot === doorSpot && this.removed) this.gone = true;
-        }
-      } else {
-        p.x += (dx / dist) * step;
-        p.z += (dz / dist) * step;
-      }
-      if (dist > 1e-3) this.heading = angleLerp(this.heading, Math.atan2(dx, dz), Math.min(1, dt * TURN_SPEED));
+      this.stepPath(dt);
       bob = Math.abs(Math.sin(t * 9 + this.phase)) * 0.06;
       lean = 0.08;
     } else {
-      const s = this.at;
-      if (s) this.heading = angleLerp(this.heading, s.face, Math.min(1, dt * TURN_SPEED * 0.6));
-      if (s?.seated) y -= SIT_DROP;
+      turning = this.turnToSpot(dt);
+      if (this.at?.seated) y -= SIT_DROP;
       const w = t + this.phase;
-      switch (this.asleep ? 'asleep' : this.state) {
+      switch (this.asleep ? 'asleep' : this.onBreak ? 'idle' : this.state) {
         case 'raiseHand':
           bob = Math.abs(Math.sin(w * 4)) * 0.12 + SIT_DROP * 0.6;
           break;
@@ -178,32 +353,26 @@ export class Actor {
           lean = 0.35;
           break;
         default:
-          // idle, arriving/leaving once arrived: hold still so an idle office costs no frames
+        // idle, arriving/leaving once arrived: hold still so an idle office costs no frames
       }
     }
-
     this.group.rotation.y = this.heading + spin;
     this.body.rotation.x = lean;
     this.body.position.y = BODY_H / 2 + y + bob;
-
-    // Attention bubbles pulse so they catch the eye.
-    const big = this.bubble.big;
-    const pulse = big ? 1 + Math.sin(t * 6) * 0.08 : 1;
-    const size = (big ? 0.95 : 0.5) * pulse / this.scale;
-    this.bubble.sprite.scale.set(size, size, 1);
-    this.bubble.sprite.position.y = BODY_H + y + bob + (big ? 0.6 : 0.4) / this.scale;
-
-    const turning = this.at !== undefined && Math.abs(((this.at.face - this.heading + Math.PI * 3) % (Math.PI * 2)) - Math.PI) > 0.01;
-    return this.path.length > 0 || turning || this.animated;
+    this.placeBubble(BODY_H + y, bob, t);
+    const animated = !this.asleep && !this.onBreak && !['idle', 'arriving', 'leaving'].includes(this.state);
+    return this.path.length > 0 || turning || animated ? Motion.Active : Motion.Still;
   }
 
-  private get animated() {
-    if (this.asleep) return false;
-    return !['idle', 'arriving', 'leaving'].includes(this.state);
+  /** For the dev capture hook. */
+  debug() {
+    const p = this.group.position;
+    return { id: this.id, state: this.state, x: +p.x.toFixed(2), z: +p.z.toFixed(2), path: this.path.length, pose: this.pose, transitioning: this.transitioning, clip: this.termi?.playing, model: !!this.termi };
   }
 
   dispose() {
     this.body.geometry.dispose();
     this.bodyMat.dispose();
+    this.termi?.dispose();
   }
 }

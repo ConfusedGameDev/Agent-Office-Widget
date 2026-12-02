@@ -2,9 +2,12 @@
 import * as THREE from 'three';
 import type { AgentView, Snapshot } from '../core/types.ts';
 import type { OfficeApi, WindowMode } from '../shared/ipc.ts';
-import { Actor } from './actors.ts';
+import { Actor, Motion } from './actors.ts';
 import { CameraRig } from './camera.ts';
-import { buildOffice } from './office.ts';
+import { loadAssets, type Assets } from './assets.ts';
+import { buildModelOffice, buildOffice, type Office } from './office.ts';
+import { OfficeFx } from './officeFx.ts';
+import { play as playSound } from './sounds.ts';
 
 declare global {
   interface Window {
@@ -14,6 +17,8 @@ declare global {
 
 const api = window.office;
 const FPS: Record<WindowMode, number> = { widget: 15, full: 60 };
+/** Only slow idle loops on screen (sitting idle, chatting at the cooler): draw at this rate. */
+const AMBIENT_FPS: Record<WindowMode, number> = { widget: 6, full: 20 };
 
 // ---------------------------------------------------------------- scene
 
@@ -27,8 +32,17 @@ const sun = new THREE.DirectionalLight('#ffffff', 1.4);
 sun.position.set(4, 10, 6);
 scene.add(sun);
 
-const office = buildOffice();
+// Grey box first (instant), then the models once loaded; the grey box stays if loading fails.
+let office: Office = buildOffice();
 scene.add(office.root);
+let assets: Assets | undefined;
+let lastSnapshot: Snapshot | undefined;
+let fx: OfficeFx | undefined;
+/** Arrivals leave the elevator one by one, this far apart. */
+const ARRIVAL_GAP_MS = 800;
+let nextArrivalAt = 0;
+/** Last state per agent, for one-shot sounds on transitions. */
+const prevState = new Map<string, AgentView['state']>();
 const rig = new CameraRig();
 const actors = new Map<string, Actor>();
 
@@ -38,22 +52,38 @@ let firstSnapshot = true;
 // ---------------------------------------------------------------- snapshots
 
 function apply(s: Snapshot) {
+  lastSnapshot = s;
   const seen = new Set<string>();
   let overflow = 0;
+  let onBreak = 0;
   for (const v of s.agents) {
     seen.add(v.id);
+    const before = prevState.get(v.id);
+    if (!firstSnapshot && before !== v.state) {
+      if (v.state === 'raiseHand') playSound('chime');
+      if (v.state === 'dancing') playSound('jingle');
+    }
+    prevState.set(v.id, v.state);
     const atTable = (v.kind === 'session' && v.deskId === null) || (v.kind === 'subagent' && v.cubicleId === null);
-    const idx = atTable ? overflow++ : 0;
+    const idx = v.onBreak ? onBreak++ : atTable ? overflow++ : 0;
     let a = actors.get(v.id);
     if (!a) {
       a = new Actor(v);
+      if (assets) a.useModel(assets);
       actors.set(v.id, a);
       scene.add(a.group);
       if (firstSnapshot) a.teleport(v, idx);
+      else {
+        const now = performance.now();
+        const at = Math.max(now, nextArrivalAt);
+        nextArrivalAt = at + ARRIVAL_GAP_MS;
+        a.wait((at - now) / 1000);
+      }
     }
     a.update(v, idx);
   }
   for (const [id, a] of actors) if (!seen.has(id)) a.remove();
+  for (const id of prevState.keys()) if (!seen.has(id)) prevState.delete(id);
   firstSnapshot = false;
   updateDesks(s.agents);
   updateBadge(s);
@@ -84,6 +114,7 @@ function updateBadge(s: Snapshot) {
 
 function setMode(m: WindowMode) {
   mode = m;
+  if (office.glass) office.glass.visible = m === 'full'; // alpha in the transparent widget would show the desktop
   document.body.classList.toggle('full', m === 'full');
   renderer.setPixelRatio(m === 'full' ? Math.min(2, window.devicePixelRatio) : 1);
   rig.setMode(m);
@@ -200,40 +231,72 @@ const IDLE_CHECK_MS = 250;
 
 // Widget mode is paced by a timer, not requestAnimationFrame: rAF wakes at the monitor's refresh rate
 // (often 144 Hz) even when frames are skipped. Nothing moving = nothing drawn.
+const reported = new Set<string>();
+
 function frame() {
-  const now = performance.now();
-  const dt = Math.min(0.1, (now - last) / 1000);
-  last = now;
-  const t = (now - clock0) / 1000;
-  let moving = false;
-  for (const [id, a] of actors) {
-    if (a.tick(dt, t)) moving = true;
-    if (a.gone) {
-      scene.remove(a.group);
-      a.dispose();
-      actors.delete(id);
-      dirty = true;
+  let motion: Motion = Motion.Still;
+  try {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    const t = (now - clock0) / 1000;
+    for (const [id, a] of actors) {
+      motion = Math.max(motion, a.tick(dt, t)) as Motion;
+      if (a.gone) {
+        scene.remove(a.group);
+        a.dispose();
+        actors.delete(id);
+        dirty = true;
+      }
     }
+    if (fx) motion = Math.max(motion, fx.tick(dt, actors.values(), now)) as Motion;
+    if (rig.update(dt, now)) motion = Motion.Active;
+    if ((motion !== Motion.Still || dirty) && !contextLost) {
+      renderer.render(scene, rig.camera);
+      dirty = false;
+    }
+  } catch (err) {
+    // A throwing frame must not end the loop (the widget would freeze for good). Log each error once.
+    const msg = err instanceof Error ? (err.stack ?? err.message) : String(err);
+    if (!reported.has(msg)) {
+      reported.add(msg);
+      console.error('[frame]', msg);
+    }
+  } finally {
+    schedule(motion);
   }
-  if (rig.update(dt, now)) moving = true;
-  if (moving || dirty) {
-    renderer.render(scene, rig.camera);
-    dirty = false;
-  }
-  schedule(moving);
 }
+
+// GPU context loss (driver reset, GPU memory pressure, another app hogging the GPU) blanks the canvas.
+// Ask for it back; three.js re-uploads everything on restore. If it never comes back, reload the page:
+// main re-sends mode and snapshot on 'ready', so nothing is lost.
+let contextLost = false;
+let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  contextLost = true;
+  console.error('[gl] WebGL context lost');
+  reloadTimer = setTimeout(() => location.reload(), 3000);
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  contextLost = false;
+  clearTimeout(reloadTimer);
+  console.error('[gl] WebGL context restored');
+  dirty = true;
+  restart();
+});
 
 // Exactly one pending frame at a time: a timer (widget, or idle) or an animation frame (full mode, moving).
 let timer: ReturnType<typeof setTimeout> | undefined;
 let raf: number | undefined;
 let idle = false;
 
-function schedule(moving: boolean) {
-  idle = !moving;
+function schedule(motion: Motion) {
+  idle = motion === Motion.Still;
   timer = raf = undefined;
   if (document.hidden) return; // resumed by visibilitychange
-  if (mode === 'full' && moving) raf = requestAnimationFrame(() => frame());
-  else timer = setTimeout(frame, moving ? 1000 / FPS[mode] : IDLE_CHECK_MS);
+  if (mode === 'full' && motion === Motion.Active) raf = requestAnimationFrame(() => frame());
+  else timer = setTimeout(frame, motion === Motion.Active ? 1000 / FPS[mode] : motion === Motion.Ambient ? 1000 / AMBIENT_FPS[mode] : IDLE_CHECK_MS);
 }
 
 /** Run a frame now, replacing whatever was pending. */
@@ -256,11 +319,30 @@ document.addEventListener('visibilitychange', () => {
   restart();
 });
 
-// Read by the dev capture hook in main.
+// Dev capture hook in main: __look pins the camera, __debug reports state.
+(window as unknown as { __look: (e: number[], t: number[]) => void }).__look = (e, t) => {
+  rig.pin(e, t);
+  wake();
+};
 (window as unknown as { __debug: () => unknown }).__debug = () => ({
   w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio,
   cam: rig.camera.position.toArray().map((n) => +n.toFixed(2)), aspect: rig.camera.aspect, fov: rig.camera.fov,
+  actors: [...actors.values()].map((a) => a.debug()),
 });
+
+loadAssets()
+  .then((a) => {
+    assets = a;
+    scene.remove(office.root);
+    office = buildModelOffice(a);
+    scene.add(office.root);
+    for (const actor of actors.values()) actor.useModel(a);
+    fx = new OfficeFx(office, a, () => playSound('bell'));
+    if (office.glass) office.glass.visible = mode === 'full';
+    if (lastSnapshot) updateDesks(lastSnapshot.agents);
+    wake();
+  })
+  .catch((err) => console.error('[assets] load failed, keeping the grey box:', err instanceof Error ? err.message : String(err)));
 
 setMode('widget');
 api.onMode(setMode);

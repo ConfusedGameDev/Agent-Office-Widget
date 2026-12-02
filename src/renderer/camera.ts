@@ -3,7 +3,7 @@
 // Full mode: wide orbit, no ease-back.
 import * as THREE from 'three';
 import type { WindowMode } from '../shared/ipc.ts';
-import { FLOOR, WALL_HEIGHT } from './layout.ts';
+import { FLOOR, FRAMING } from './layout.ts';
 
 const DEG = Math.PI / 180;
 const DEFAULT_PITCH = 35 * DEG;
@@ -32,6 +32,14 @@ export class CameraRig {
   private fitDistance = 17;
   private mode: WindowMode = 'widget';
   private returnAt = 0;
+  /** Dev capture hook: a fixed camera that update() leaves alone. */
+  private pinned = false;
+
+  pin(eye: number[], target: number[]) {
+    this.pinned = true;
+    this.camera.position.fromArray(eye);
+    this.camera.lookAt(new THREE.Vector3().fromArray(target));
+  }
 
   setMode(mode: WindowMode) {
     this.mode = mode;
@@ -51,17 +59,10 @@ export class CameraRig {
    * so project the office's corners and adjust distance and aim until they fill ~92% of the view, centred.
    */
   private fit() {
-    // Only what's drawn: the floor slab, the back wall and the left wall (front and right are cut away).
-    const m = 0.15;
-    const corners: THREE.Vector3[] = [];
-    for (const x of [FLOOR.minX - m, FLOOR.maxX + m]) for (const z of [FLOOR.minZ - m, FLOOR.maxZ + m]) corners.push(new THREE.Vector3(x, -0.15, z));
-    corners.push(
-      new THREE.Vector3(FLOOR.minX - m, WALL_HEIGHT, FLOOR.minZ - m),
-      new THREE.Vector3(FLOOR.maxX + m, WALL_HEIGHT, FLOOR.minZ - m),
-      new THREE.Vector3(FLOOR.minX - m, WALL_HEIGHT, FLOOR.maxZ),
-    );
+    // Only what's drawn: the floor outline and the tops of the full-height walls (layout FRAMING).
+    const corners = FRAMING.map((p) => new THREE.Vector3(p.x, p.y, p.z));
     const cam = this.camera.clone();
-    const target = new THREE.Vector3(0, 0.4, 0);
+    const target = new THREE.Vector3((FLOOR.minX + FLOOR.maxX) / 2, 0.4, (FLOOR.minZ + FLOOR.maxZ) / 2);
     let dist = 17;
     const right = new THREE.Vector3();
     const up = new THREE.Vector3();
@@ -113,6 +114,7 @@ export class CameraRig {
 
   /** Returns true while the camera is still moving (so the caller keeps rendering). */
   update(dt: number, now: number): boolean {
+    if (this.pinned) return false;
     if (this.returnAt && now >= this.returnAt) {
       this.goal = { yaw: 0, pitch: DEFAULT_PITCH, zoom: 1 };
       this.returnAt = 0;

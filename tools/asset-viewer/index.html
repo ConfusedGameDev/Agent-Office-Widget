@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Office: asset viewer</title>
+  <style>
+    :root { color-scheme: dark; font: 13px/1.4 system-ui, sans-serif; }
+    body { margin: 0; display: grid; grid-template-columns: 280px 1fr; height: 100vh; background: #202329; color: #e6e6e6; }
+    aside { overflow-y: auto; padding: 12px 14px; background: #181a1f; border-right: 1px solid #2c3038; }
+    h1 { font-size: 15px; margin: 0 0 10px; }
+    h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #9aa0a6; margin: 16px 0 6px; }
+    .row { display: flex; flex-wrap: wrap; gap: 4px; }
+    button { font: inherit; padding: 3px 8px; border-radius: 5px; border: 1px solid #3a3f48; background: #262a31; color: inherit; cursor: pointer; }
+    button:hover { background: #30353e; }
+    button.on { background: #3c7be0; border-color: #3c7be0; color: #fff; }
+    .swatch { width: 22px; height: 22px; padding: 0; }
+    select { width: 100%; font: inherit; padding: 4px; background: #262a31; color: inherit; border: 1px solid #3a3f48; border-radius: 5px; }
+    label { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+    #info { color: #9aa0a6; white-space: pre-line; font-size: 12px; }
+    canvas { display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>Asset viewer</h1>
+    <h2>View</h2>
+    <select id="model"></select>
+    <label><input type="checkbox" id="sockets" /> show sockets</label>
+    <label><input type="checkbox" id="slow" /> half speed</label>
+    <h2>Clips</h2>
+    <div class="row" id="clips"></div>
+    <h2>Tint</h2>
+    <div class="row" id="tints"></div>
+    <h2 id="faces-title">Face</h2>
+    <div class="row" id="faces"></div>
+    <h2>Info</h2>
+    <div id="info"></div>
+  </aside>
+  <main><canvas id="c"></canvas></main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

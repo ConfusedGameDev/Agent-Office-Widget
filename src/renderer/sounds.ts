@@ -1,0 +1,56 @@
+// Sounds (PRD §3), synthesised with WebAudio so the app ships no audio files: a soft chime on raise
+// hand, the bell ding on escalation, a short jingle when a task is done. Off by default except the
+// bell; the tray toggle comes in M6.
+type Sound = 'chime' | 'bell' | 'jingle';
+
+export const SOUNDS_ON: Record<Sound, boolean> = { chime: false, bell: true, jingle: false };
+const VOLUME = 0.18;
+
+let ctx: AudioContext | undefined;
+const audio = () => (ctx ??= new AudioContext());
+
+/** One decaying sine partial. */
+function tone(freq: number, start: number, dur: number, gain: number) {
+  const a = audio();
+  const osc = a.createOscillator();
+  const g = a.createGain();
+  osc.type = 'sine';
+  osc.frequency.value = freq;
+  const t0 = a.currentTime + start;
+  g.gain.setValueAtTime(0, t0);
+  g.gain.linearRampToValueAtTime(gain * VOLUME, t0 + 0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  osc.connect(g).connect(a.destination);
+  osc.start(t0);
+  osc.stop(t0 + dur + 0.05);
+}
+
+const RECIPES: Record<Sound, () => void> = {
+  // Service bell: bright inharmonic partials, long ring.
+  bell: () => {
+    for (const [ratio, gain] of [[1, 1], [2.76, 0.5], [5.4, 0.25], [8.93, 0.12]] as const) tone(1760 * ratio, 0, 1.4 / Math.sqrt(ratio), gain);
+  },
+  // Two soft notes, rising.
+  chime: () => {
+    tone(880, 0, 0.6, 0.6);
+    tone(1318.5, 0.14, 0.8, 0.6);
+  },
+  // Quick major arpeggio.
+  jingle: () => [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, i * 0.09, 0.35, 0.5)),
+};
+
+const last = new Map<Sound, number>();
+
+/** Play a sound if it's enabled; repeats within 400 ms are dropped. Logged for the M4 check. */
+export function play(sound: Sound) {
+  if (!SOUNDS_ON[sound]) return;
+  const now = performance.now();
+  if (now - (last.get(sound) ?? -1e9) < 400) return;
+  last.set(sound, now);
+  try {
+    RECIPES[sound]();
+    console.info('[sound]', sound);
+  } catch (err) {
+    console.warn('[sound] failed:', String(err));
+  }
+}

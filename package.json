@@ -15,9 +15,16 @@
     "engine": "node src/main.ts",
     "test": "node --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "replay": "node tools/replay.ts"
+    "replay": "node tools/replay.ts",
+    "assets:check": "node tools/validate-assets.ts",
+    "assets:build": "node tools/optimize-assets.ts && node tools/validate-assets.ts",
+    "layout:export": "node tools/export-layout.ts",
+    "assets:view": "vite --config tools/asset-viewer/vite.config.ts"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
     "electron": "^45.6.0",

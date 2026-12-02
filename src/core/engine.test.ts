@@ -298,3 +298,36 @@ test('desks stick to project folders across sessions', () => {
   assert.equal(deskOf('s:A2'), alpha, 'alpha gets its old desk back');
   assert.notEqual(deskOf('s:C'), alpha);
 });
+
+test('on break: idle or done sessions wander to the water cooler after 2 min, and come back on activity', () => {
+  const t = seated();
+  const view = () => t.agents()[0];
+  assert.equal(view().onBreak, false);
+  t.advance(113_000); // seated() already spent 5 s: 118 s since the last event
+  assert.equal(view().onBreak, false);
+  t.advance(3_000);
+  assert.equal(view().onBreak, true);
+  assert.equal(view().state, 'idle');
+  t.send('UserPromptSubmit', { prompt: 'go' });
+  assert.equal(view().onBreak, false);
+
+  // Done but not acknowledged: still dancing (lamp stays green), but off to the cooler.
+  t.send('Stop', { last_assistant_message: 'Done.' });
+  t.advance(121_000);
+  assert.equal(view().state, 'dancing');
+  assert.equal(view().onBreak, true);
+});
+
+test('on break: never while asking, and not once asleep (sleeps at the desk)', () => {
+  const t = seated();
+  t.send('UserPromptSubmit', { prompt: 'go' });
+  t.send('Stop', { last_assistant_message: 'Which option do you want?' });
+  t.advance(10 * 60_000);
+  assert.equal(t.agents()[0].state, 'raiseHand');
+  assert.equal(t.agents()[0].onBreak, false);
+
+  const u = seated();
+  u.advance(31 * 60_000);
+  assert.equal(u.agents()[0].asleep, true);
+  assert.equal(u.agents()[0].onBreak, false);
+});

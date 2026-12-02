@@ -71,6 +71,8 @@ export interface AgentView {
   cubicleId: number | null; // sub-agents; null + kind subagent = standing at the shared table
   state: AgentState;
   asleep: boolean;
+  /** Idle or done with no activity for a while: standing at the water cooler (PRD §4 On break). */
+  onBreak: boolean;
   tool?: string;
   taskSummary?: string;
   title?: string;

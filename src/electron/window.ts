@@ -1,8 +1,9 @@
 // Window manager (PRD §5.5, §10 Windows specifics). One frameless, transparent window that switches
 // between widget mode (small, always on top, click-through outside the diorama) and full mode.
 // Transparency can't change after creation, so full mode keeps it and the renderer paints an opaque background.
-import { BrowserWindow, screen } from 'electron';
+import { app, BrowserWindow, screen } from 'electron';
 import { IPC, type WindowMode } from '../shared/ipc.ts';
+import { log } from './log.ts';
 
 const WIDGET = { width: 360, height: 240, margin: 16 };
 const FULL = { width: 1280, height: 800 };
@@ -25,12 +26,31 @@ export class WindowManager {
       show: false,
       title: 'Agent Office',
       backgroundColor: '#00000000',
-      webPreferences: { preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true },
+      webPreferences: { preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required' },
     });
     this.win.setAlwaysOnTop(true, 'floating');
     this.win.setIgnoreMouseEvents(true, { forward: true });
     this.win.once('ready-to-show', () => this.win.showInactive());
+    this.watchRenderer(load);
     load(this.win);
+  }
+
+  /** Log renderer errors and recover from renderer crashes (a crashed renderer leaves a blank widget). */
+  private watchRenderer(load: (win: BrowserWindow) => void) {
+    const wc = this.win.webContents;
+    wc.on('console-message', (e) => {
+      const { level, message } = e as unknown as { level: string; message: string };
+      if (level === 'error' || level === 'warning' || message.startsWith('[sound]')) log(`[renderer ${level}]`, message);
+    });
+    wc.on('render-process-gone', (_e, details) => {
+      log('[renderer gone]', details);
+      if (details.reason !== 'clean-exit' && !this.win.isDestroyed()) setTimeout(() => load(this.win), 1000);
+    });
+    wc.on('unresponsive', () => log('[renderer unresponsive]'));
+    wc.on('responsive', () => log('[renderer responsive again]'));
+    app.on('child-process-gone', (_e, details) => {
+      if (details.type === 'GPU') log('[gpu process gone]', details);
+    });
   }
 
   send(channel: string, payload: unknown) {
