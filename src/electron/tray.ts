@@ -2,6 +2,7 @@
 // The menu is rebuilt from the settings whenever they change, so checkmarks never go stale.
 import { Menu, Tray, nativeImage, shell, type MenuItemConstructorOptions } from 'electron';
 import { DOCK_CORNERS, OPACITIES, type DockCorner, type Settings } from '../shared/ipc.ts';
+import { displayLabel, resolveDisplay, type DisplayInfo } from '../core/dock.ts';
 
 /** A 16×16 CRT-monitor glyph drawn as raw BGRA pixels, so no image file is needed. */
 function monitorIcon(casing = [242, 140, 40]) {
@@ -36,6 +37,8 @@ export interface TrayActions {
   change(s: Partial<Settings>): void;
   /** Start at login only works for the installed app (a dev run would register electron.exe). */
   canStartAtLogin: boolean;
+  /** Connected monitors, left to right. */
+  displays(): DisplayInfo[];
   /** The dock-cycling shortcut, if one registered (shown in the menu). */
   dockKey(): string | undefined;
   /** One line for the menu, e.g. "Hooks: on (15/15) · status line: ours". */
@@ -52,6 +55,19 @@ const DOCK_LABEL: Record<DockCorner, string> = {
   'top-left': 'Top left',
 };
 
+/** Only with more than one monitor; the current one is the saved one, or the primary if it's gone. */
+function monitorMenu(a: TrayActions, s: Settings): MenuItemConstructorOptions[] {
+  const displays = a.displays();
+  if (displays.length < 2) return [];
+  const current = resolveDisplay(displays, s.monitor);
+  return [
+    {
+      label: 'Monitor',
+      submenu: displays.map((d, i) => ({ label: displayLabel(d, i), type: 'radio', checked: d.id === current.id, click: () => a.change({ monitor: d.id }) })),
+    },
+  ];
+}
+
 function menu(a: TrayActions, s: Settings): Menu {
   const items: MenuItemConstructorOptions[] = [
     { label: 'Show / Hide\tCtrl+Alt+O', click: a.toggleVisible },
@@ -61,6 +77,7 @@ function menu(a: TrayActions, s: Settings): Menu {
       label: a.dockKey() ? `Dock corner\t${a.dockKey()}` : 'Dock corner',
       submenu: DOCK_CORNERS.map((c) => ({ label: DOCK_LABEL[c], type: 'radio', checked: s.dock === c, click: () => a.change({ dock: c }) })),
     },
+    ...monitorMenu(a, s),
     {
       label: 'Opacity',
       submenu: OPACITIES.map((o) => ({ label: `${Math.round(o * 100)} %`, type: 'radio', checked: s.opacity === o, click: () => a.change({ opacity: o }) })),

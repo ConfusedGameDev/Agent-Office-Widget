@@ -1,14 +1,15 @@
 // Electron main process: state engine + event server + window manager + tray.
 import { hookStatusFile, installHooksFile, uninstallHooksFile } from '../hooksFile.ts';
 import { HOOK_EVENTS } from '../core/hookConfig.ts';
-import { app, dialog, globalShortcut, ipcMain, net, protocol, type Tray } from 'electron';
+import { app, dialog, globalShortcut, ipcMain, net, protocol, screen, type Tray } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, normalize, sep } from 'node:path';
 import { existsSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import debugHtml from '../server/debug.html?raw';
 import { createRuntime, portInUseMessage, type Runtime } from '../runtime.ts';
-import { IPC, type DockCorner, type WindowMode } from '../shared/ipc.ts';
+import { IPC, type WindowMode } from '../shared/ipc.ts';
+import { nextDock, orderDisplays, type DisplayInfo } from '../core/dock.ts';
 import { createTray, setTrayAlert } from './tray.ts';
 import { log } from './log.ts';
 import { focusClaudeApp, focusTerminal, identifyHookClient, stopTerminalHelper, warmTerminalHelper } from './terminal.ts';
@@ -26,12 +27,17 @@ let updateTrayMenu: ((s: Settings) => void) | undefined;
 /** The dock-cycling shortcut that registered (another app may hold the first choice), for the tray. */
 let dockKey: string | undefined;
 
-/** Ctrl+Alt+P: move the widget to the next corner (clockwise from bottom right). */
+/** Connected monitors, left to right, in the form src/core/dock.ts works with. */
+function displays(): DisplayInfo[] {
+  const primary = screen.getPrimaryDisplay().id;
+  return orderDisplays(screen.getAllDisplays().map((d) => ({ id: d.id, primary: d.id === primary, bounds: d.bounds })));
+}
+
+/** Ctrl+Alt+P: the next corner clockwise, then on to the next monitor (src/core/dock.ts). */
 function registerDockShortcut() {
   const cycle = () => {
-    const order: DockCorner[] = ['bottom-right', 'bottom-left', 'top-left', 'top-right'];
-    const i = order.indexOf(getSettings().dock);
-    changeSettings({ dock: order[(i + 1) % order.length] });
+    const s = getSettings();
+    changeSettings(nextDock(displays(), s.monitor, s.dock));
   };
   for (const key of ['Control+Alt+P', 'Control+Alt+Shift+P']) {
     if (globalShortcut.register(key, cycle)) {
@@ -47,7 +53,7 @@ function changeSettings(change: Partial<Settings>) {
   const before = getSettings();
   const s = updateSettings(change);
   log('[settings]', JSON.stringify(change));
-  if (s.dock !== before.dock) wm?.setDock(s.dock);
+  if (s.dock !== before.dock || s.monitor !== before.monitor) wm?.setDock(s.dock, s.monitor);
   if (s.opacity !== before.opacity) wm?.setOpacity(s.opacity);
   if (s.startAtLogin !== before.startAtLogin) applyLoginItem(s.startAtLogin);
   wm?.send(IPC.settings, s);
@@ -196,7 +202,7 @@ async function start() {
     const devUrl = process.env.ELECTRON_RENDERER_URL;
     if (devUrl) win.loadURL(devUrl);
     else win.loadFile(join(here, '../renderer/index.html'));
-  }, { dock: getSettings().dock, opacity: getSettings().opacity });
+  }, { dock: getSettings().dock, monitor: getSettings().monitor, opacity: getSettings().opacity });
 
   ipcMain.on(IPC.ready, (e) => {
     e.sender.send(IPC.settings, getSettings());
@@ -272,6 +278,7 @@ async function start() {
       uninstallHooks: () => void runHooks('uninstall'),
       canStartAtLogin: app.isPackaged,
       dockKey: () => dockKey,
+      displays,
       debugUrl: `http://127.0.0.1:${PORT}/`,
     },
     getSettings(),

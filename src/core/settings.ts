@@ -7,6 +7,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   return {
     sounds: typeof r.sounds === 'boolean' ? r.sounds : DEFAULT_SETTINGS.sounds,
     dock: DOCK_CORNERS.includes(r.dock as DockCorner) ? (r.dock as DockCorner) : DEFAULT_SETTINGS.dock,
+    monitor: typeof r.monitor === 'number' && Number.isFinite(r.monitor) ? r.monitor : DEFAULT_SETTINGS.monitor,
     opacity: OPACITIES.includes(r.opacity as number) ? (r.opacity as number) : DEFAULT_SETTINGS.opacity,
     startAtLogin: typeof r.startAtLogin === 'boolean' ? r.startAtLogin : DEFAULT_SETTINGS.startAtLogin,
     hooksAsked: typeof r.hooksAsked === 'boolean' ? r.hooksAsked : DEFAULT_SETTINGS.hooksAsked,

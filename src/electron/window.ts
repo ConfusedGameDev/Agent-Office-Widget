@@ -3,6 +3,7 @@
 // Transparency can't change after creation, so full mode keeps it and the renderer paints an opaque background.
 import { app, BrowserWindow, screen } from 'electron';
 import { IPC, type DockCorner, type WindowMode } from '../shared/ipc.ts';
+import { resolveDisplay } from '../core/dock.ts';
 import { log } from './log.ts';
 
 const WIDGET = { width: 360, height: 240, margin: 16 };
@@ -13,10 +14,12 @@ export class WindowManager {
   mode: WindowMode = 'widget';
   private interactive = false;
   private dock: DockCorner;
+  private monitor: number | null;
   private opacity: number;
 
-  constructor(preloadPath: string, load: (win: BrowserWindow) => void, opts: { dock: DockCorner; opacity: number }) {
+  constructor(preloadPath: string, load: (win: BrowserWindow) => void, opts: { dock: DockCorner; monitor: number | null; opacity: number }) {
     this.dock = opts.dock;
+    this.monitor = opts.monitor;
     this.opacity = opts.opacity;
     this.win = new BrowserWindow({
       ...this.widgetBounds(),
@@ -32,12 +35,20 @@ export class WindowManager {
       backgroundColor: '#00000000',
       webPreferences: { preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required' },
     });
+    this.placeWidget(); // again: created at the first monitor's scale (see placeWidget)
     this.win.setAlwaysOnTop(true, 'floating');
     this.win.setOpacity(this.opacity);
     this.win.setIgnoreMouseEvents(true, { forward: true });
     this.win.once('ready-to-show', () => this.win.showInactive());
     this.watchRenderer(load);
     load(this.win);
+    // Monitors plugged in or out, resolution or taskbar changes: re-dock (falls back to the primary).
+    const redock = () => {
+      if (this.mode === 'widget' && !this.win.isDestroyed()) this.placeWidget();
+    };
+    screen.on('display-added', redock);
+    screen.on('display-removed', redock);
+    screen.on('display-metrics-changed', redock);
   }
 
   /** Log renderer errors and recover from renderer crashes (a crashed renderer leaves a blank widget). */
@@ -89,7 +100,7 @@ export class WindowManager {
     } else {
       if (w.isFullScreen()) w.setFullScreen(false);
       w.setResizable(false);
-      w.setBounds(this.widgetBounds());
+      this.placeWidget();
       w.setOpacity(this.opacity);
       w.setAlwaysOnTop(true, 'floating');
       w.setSkipTaskbar(true);
@@ -114,10 +125,22 @@ export class WindowManager {
     else this.win.show();
   }
 
-  /** Move the widget to another corner of the primary display. */
-  setDock(corner: DockCorner) {
+  /** Move the widget to a corner of a monitor (null = primary). */
+  setDock(corner: DockCorner, monitor: number | null) {
     this.dock = corner;
-    if (this.mode === 'widget') this.win.setBounds(this.widgetBounds());
+    this.monitor = monitor;
+    if (this.mode === 'widget') this.placeWidget();
+  }
+
+  /**
+   * Set the widget bounds twice: moving between monitors with different scaling, Windows resizes the
+   * window by the scale change on the first move; the second puts the size back.
+   */
+  private placeWidget() {
+    const b = this.widgetBounds();
+    this.win.setBounds(b);
+    this.win.setBounds(b);
+    log('[dock]', this.dock, 'monitor', this.monitor ?? 'primary', JSON.stringify(this.win.getBounds()));
   }
 
   /** Widget opacity (full mode stays solid). */
@@ -126,9 +149,9 @@ export class WindowManager {
     if (this.mode === 'widget') this.win.setOpacity(o);
   }
 
-  /** Docked to a corner of the primary display's work area (settings.dock). */
+  /** Docked to a corner of the chosen monitor's work area (settings.dock, settings.monitor). */
   private widgetBounds() {
-    const area = screen.getPrimaryDisplay().workArea;
+    const area = resolveDisplay(screen.getAllDisplays().map((d) => ({ ...d, primary: d.id === screen.getPrimaryDisplay().id })), this.monitor).workArea;
     const right = this.dock.endsWith('right');
     const bottom = this.dock.startsWith('bottom');
     return {

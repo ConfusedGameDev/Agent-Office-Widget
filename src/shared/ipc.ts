@@ -13,6 +13,8 @@ export interface Settings {
   /** Sounds on (decided 2026-12-03: on by default; mute button in the widget and full mode). */
   sounds: boolean;
   dock: DockCorner;
+  /** Electron display id of the monitor to dock on; null = the primary (also used when it's gone). */
+  monitor: number | null;
   /** Widget opacity; full mode is always solid. */
   opacity: number;
   /** Start with Windows (installed app only). */
@@ -21,7 +23,7 @@ export interface Settings {
   hooksAsked: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { sounds: true, dock: 'bottom-right', opacity: 1, startAtLogin: false, hooksAsked: false };
+export const DEFAULT_SETTINGS: Settings = { sounds: true, dock: 'bottom-right', monitor: null, opacity: 1, startAtLogin: false, hooksAsked: false };
 
 export interface OfficeApi {
   onSnapshot(cb: (s: Snapshot) => void): void;

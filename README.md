@@ -31,7 +31,7 @@ Requires Node 24+ on Windows.
 ```sh
 npm install
 node tools/hooks.ts install     # hooks + usage status line in ~/.claude/settings.json (backup first; also in the tray)
-npm start                      # the widget; Ctrl+Alt+O shows/hides it, Ctrl+Alt+P moves it to the next corner
+npm start                      # the widget; Ctrl+Alt+O shows/hides it, Ctrl+Alt+P moves it to the next corner (then on to the next monitor)
 ```
 
 Other commands:
