@@ -219,7 +219,10 @@ canvas.addEventListener('pointerup', (e) => {
     const p = pick(e);
     const id = p && 'actor' in p ? p.actor : undefined;
     const v = id ? lastSnapshot?.agents.find((a) => a.id === id) : undefined;
-    if (id) api.acknowledge(id);
+    if (id) {
+      api.acknowledge(id);
+      actors.get(id)?.nod();
+    }
     if (v) details.open(v);
     else if (p && 'staff' in p) details.openStaff(p.staff);
     else details.close();

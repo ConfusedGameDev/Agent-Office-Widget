@@ -6,7 +6,11 @@ import { FACES, makeTintable, type Face } from './assetMaterials.ts';
 import type { Assets } from './assets.ts';
 
 /** Clips that play once and hold their last frame (the rest loop). */
-const ONCE = new Set(['sit_down', 'stand_up', 'raise_hand_start', 'fist_pump']);
+const ONCE = new Set([
+  'sit_down', 'stand_up', 'raise_hand_start', 'fist_pump',
+  // M6 flourishes (actors.ts plays them now and then, then returns to the state's loop)
+  'sit_sip_coffee', 'sit_point', 'sit_head_scratch', 'ring_bell', 'nod_ack', 'stretch',
+]);
 const FADE = 0.2;
 
 /**

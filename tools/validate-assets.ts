@@ -29,6 +29,7 @@ export interface Spec {
 const TERMI_CLIPS = [
   'idle_stand', 'walk', 'sit_down', 'stand_up', 'sit_idle', 'sit_think', 'sit_type', 'sit_type_fast',
   'sit_read', 'raise_hand_start', 'raise_hand_loop', 'dance_a', 'fist_pump', 'sit_phone', 'sit_look_up',
+  'walk_briefcase', 'sit_sip_coffee', 'sit_sleep', 'sit_point', 'sit_head_scratch', 'wave_urgent', 'ring_bell', 'dance_b', 'nod_ack', 'stretch',
 ];
 
 export const SPECS: Spec[] = [

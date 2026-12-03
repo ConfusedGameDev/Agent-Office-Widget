@@ -49,6 +49,10 @@ SIT_HANDS_ON_DESK = P(SIT, arms((-35, 0, 6), (-70, 0, 0)))
 # Arms are shorter than the head is wide: overhead poses must swing outwards to clear the CRT. Past horizontal, X flips the Z sense: Z < 0 is outwards.
 RAISED_R = arms((-165, 0, -38), (-10, 0, 0), side="R")
 # Right hand up at the side of the head (the receptionist's headset ear cup).
+# Mug at the mouth (below the screen), found by the same grid search.
+SIP_R = arms((-120, 0, 60), (-10, 0, 0), side="R")
+# Hand at the side of the head: the arms are too short to reach the top of the CRT.
+SCRATCH_R = arms((-150, 0, -10), (-40, 0, 0), side="R")
 PHONE_R = arms((-150, 0, -10), (-40, 0, 0), side="R")  # hand on the ear cup (found by a grid search on the rig)
 
 CLIPS = {
@@ -132,6 +136,85 @@ CLIPS = {
         (18, P(SIT, head=(-18, 0, 5), spine=(-6, 0, 0), antenna=(4, 0, 6))),
         (36, P(SIT, head=(-16, 0, -4), spine=(-5, 0, 0), antenna=(-4, 0, -6))),
         (48, None),
+    ]),
+    # M6: the rest of PRD §8.
+    "walk_briefcase": (True, [
+        (0, P(arms((0, 0, 9), (-8, 0, 0), side="R"), arms((-18, 0, 3), side="L"),
+              {"thigh.L": (-25, 0, 0), "thigh.R": (22, 0, 0), "shin.L": (5, 0, 0), "shin.R": (20, 0, 0)},
+              spine=(4, 0, 3), hips=(0, 0, -4), antenna=(-8, 0, 0))),
+        (6, P(arms((0, 0, 10), (-8, 0, 0), side="R"), arms((0, 0, 3), side="L"),
+              {"thigh.L": (-5, 0, 0), "shin.R": (35, 0, 0)}, spine=(4, 0, 0), hips_z=0.015, antenna=(6, 0, 0))),
+        (12, P(arms((0, 0, 9), (-8, 0, 0), side="R"), arms((18, 0, 3), side="L"),
+               {"thigh.L": (22, 0, 0), "thigh.R": (-25, 0, 0), "shin.L": (20, 0, 0), "shin.R": (5, 0, 0)},
+               spine=(4, 0, -3), hips=(0, 0, 4), antenna=(-8, 0, 0))),
+        (18, P(arms((0, 0, 10), (-8, 0, 0), side="R"), arms((0, 0, 3), side="L"),
+               {"thigh.R": (-5, 0, 0), "shin.L": (35, 0, 0)}, spine=(4, 0, 0), hips_z=0.015, antenna=(6, 0, 0))),
+        (24, None),
+    ]),
+    "sit_sip_coffee": (False, [
+        (0, P(SIT_HANDS_ON_DESK)),
+        (12, P(SIT_HANDS_ON_DESK, SIP_R, head=(-6, 0, 0))),
+        (30, P(SIT_HANDS_ON_DESK, SIP_R, head=(-10, 0, 0), antenna=(0, 0, 6))),
+        (48, P(SIT_HANDS_ON_DESK)),
+    ]),
+    "sit_sleep": (True, [
+        (0, P(SIT, arms((-10, 0, 6), (-30, 0, 0)), spine=(10, 0, 0), neck=(8, 0, 0), head=(22, 0, 10), antenna=(14, 0, 8))),
+        (36, P(SIT, arms((-10, 0, 6), (-30, 0, 0)), spine=(13, 0, 0), neck=(10, 0, 0), head=(26, 0, 12), antenna=(18, 0, 10))),
+        (72, None),
+    ]),
+    "sit_point": (False, [
+        (0, P(SIT_HANDS_ON_DESK)),
+        (6, P(SIT_HANDS_ON_DESK, arms((-85, 0, 30), (-8, 0, 0), side="R"), spine=(4, 0, -6), head=(0, 0, -12))),
+        (18, P(SIT_HANDS_ON_DESK, arms((-88, 0, 34), (-4, 0, 0), side="R"), spine=(4, 0, -6), head=(0, 0, -14))),
+        (24, P(SIT_HANDS_ON_DESK)),
+    ]),
+    "sit_head_scratch": (False, [
+        (0, P(SIT)),
+        (8, P(SIT, SCRATCH_R, head=(4, 0, -10))),
+        (14, P(SIT, arms((-150, 0, -10), (-55, 0, 0), side="R"), head=(4, 0, -12))),
+        (20, P(SIT, SCRATCH_R, head=(4, 0, -10))),
+        (26, P(SIT, arms((-150, 0, -10), (-55, 0, 0), side="R"), head=(4, 0, -12))),
+        (36, P(SIT)),
+    ]),
+    "wave_urgent": (True, [
+        (0, P(arms((-165, 0, -38), (-10, 0, 0), side="R"), hips_z=0.0, head=(-8, 0, 0))),
+        (6, P(arms((-160, 0, -65), (-30, 0, 0), side="R"), hips_z=0.03, head=(-8, 0, 6), antenna=(0, 0, 10))),
+        (12, P(arms((-165, 0, -38), (-10, 0, 0), side="R"), hips_z=0.0, head=(-8, 0, 0))),
+        (18, P(arms((-160, 0, -15), (-30, 0, 0), side="R"), hips_z=0.03, head=(-8, 0, -6), antenna=(0, 0, -10))),
+        (24, None),
+    ]),
+    "ring_bell": (False, [
+        (0, STAND),
+        (8, P(arms((-150, 0, -12), (-20, 0, 0), side="R"), spine=(-3, 0, 0), head=(-6, 0, 0))),
+        (12, P(arms((-100, 0, 10), (-5, 0, 0), side="R"), spine=(6, 0, 0), head=(6, 0, 0), antenna=(10, 0, 0))),
+        (16, P(arms((-105, 0, 10), (-8, 0, 0), side="R"), spine=(4, 0, 0), head=(4, 0, 0), antenna=(-6, 0, 0))),
+        (24, STAND),
+    ]),
+    "dance_b": (True, [
+        (0, P(arms((-70, 0, 20), (-90, 0, 0), side="L"), arms((-20, 0, 10), (-90, 0, 0), side="R"), hips=(0, 0, 10), spine=(0, 0, -8), hips_z=0.0,
+              **{"thigh.L": (-15, 0, 0), "shin.L": (25, 0, 0)})),
+        (12, P(arms((-20, 0, 10), (-90, 0, 0), side="L"), arms((-70, 0, 20), (-90, 0, 0), side="R"), hips=(0, 0, -10), spine=(0, 0, 8), hips_z=0.0,
+               **{"thigh.R": (-15, 0, 0), "shin.R": (25, 0, 0)})),
+        (24, P(arms((-70, 0, 20), (-90, 0, 0), side="L"), arms((-20, 0, 10), (-90, 0, 0), side="R"), hips=(0, 0, 10), spine=(0, 0, -8), hips_z=0.0,
+               **{"thigh.L": (-15, 0, 0), "shin.L": (25, 0, 0)})),
+        (30, P(arms((-160, 0, -40), side="LR"), hips_z=0.04, head=(-8, 0, 0))),
+        (36, P(arms((-20, 0, 10), (-90, 0, 0), side="L"), arms((-70, 0, 20), (-90, 0, 0), side="R"), hips=(0, 0, -10), spine=(0, 0, 8),
+               **{"thigh.R": (-15, 0, 0), "shin.R": (25, 0, 0)})),
+        (42, P(arms((-160, 0, -40), side="LR"), hips_z=0.04, head=(-8, 0, 0))),
+        (48, None),
+    ]),
+    "nod_ack": (False, [
+        (0, P(SIT)),
+        (5, P(SIT, neck=(6, 0, 0), head=(16, 0, 0), antenna=(-10, 0, 0))),
+        (10, P(SIT, head=(-2, 0, 0), antenna=(8, 0, 0))),
+        (14, P(SIT, neck=(4, 0, 0), head=(10, 0, 0))),
+        (19, P(SIT)),
+    ]),
+    "stretch": (False, [
+        (0, STAND),
+        (12, P(arms((-170, 0, -20), (0, 0, 0)), spine=(-10, 0, 0), head=(-14, 0, 0), hips_z=0.02, antenna=(-10, 0, 0))),
+        (24, P(arms((-175, 0, -28), (0, 0, 0)), spine=(-12, 0, 6), head=(-16, 0, 4), hips_z=0.02, antenna=(-6, 0, 8))),
+        (36, STAND),
     ]),
     "fist_pump": (False, [
         (0, STAND),

@@ -34,11 +34,17 @@
       "dance_a": {
         "seconds": 2
       },
+      "dance_b": {
+        "seconds": 2
+      },
       "fist_pump": {
         "seconds": 1.5
       },
       "idle_stand": {
         "seconds": 2
+      },
+      "nod_ack": {
+        "seconds": 0.792
       },
       "raise_hand_loop": {
         "seconds": 1.5
@@ -46,8 +52,14 @@
       "raise_hand_start": {
         "seconds": 0.417
       },
+      "ring_bell": {
+        "seconds": 1
+      },
       "sit_down": {
         "seconds": 0.792
+      },
+      "sit_head_scratch": {
+        "seconds": 1.5
       },
       "sit_idle": {
         "seconds": 3
@@ -58,7 +70,16 @@
       "sit_phone": {
         "seconds": 3
       },
+      "sit_point": {
+        "seconds": 1
+      },
       "sit_read": {
+        "seconds": 3
+      },
+      "sit_sip_coffee": {
+        "seconds": 2
+      },
+      "sit_sleep": {
         "seconds": 3
       },
       "sit_think": {
@@ -73,7 +94,16 @@
       "stand_up": {
         "seconds": 0.792
       },
+      "stretch": {
+        "seconds": 1.5
+      },
       "walk": {
+        "seconds": 1
+      },
+      "walk_briefcase": {
+        "seconds": 1
+      },
+      "wave_urgent": {
         "seconds": 1
       }
     },

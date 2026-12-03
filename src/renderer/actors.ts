@@ -31,9 +31,9 @@ interface Look {
   ambient?: boolean;
 }
 
-/** PRD §4 "What you see", with M3's clips (missing ones fall back until M6: head scratch, point, wave, sip). */
+/** PRD §4 "What you see". Flourishes (FLOURISH below) play on top now and then. */
 function lookFor(v: { state: AgentState; asleep: boolean; onBreak: boolean }): Look {
-  if (v.asleep) return { clip: 'sit_idle', face: 'sleeping', stand: false, ambient: true };
+  if (v.asleep) return { clip: 'sit_sleep', face: 'sleeping', stand: false, ambient: true };
   if (v.onBreak && v.state !== 'leaving') return { clip: 'idle_stand', face: 'neutral', stand: true, ambient: true };
   switch (v.state) {
     case 'thinking': return { clip: 'sit_think', face: 'thinking', stand: false };
@@ -43,7 +43,7 @@ function lookFor(v: { state: AgentState; asleep: boolean; onBreak: boolean }): L
     case 'delegating': return { clip: 'sit_think', face: 'focused', stand: false };
     case 'error': return { clip: 'sit_think', face: 'error', stand: false };
     case 'raiseHand': return { clip: 'raise_hand_loop', face: 'question', stand: false };
-    case 'escalated': return { clip: 'idle_stand', face: 'alert', stand: true };
+    case 'escalated': return { clip: 'wave_urgent', face: 'alert', stand: true };
     case 'dancing': return { clip: 'dance_a', face: 'happy', stand: true };
     case 'fistPump': return { clip: 'fist_pump', face: 'happy', stand: true };
     case 'arriving':
@@ -51,6 +51,21 @@ function lookFor(v: { state: AgentState; asleep: boolean; onBreak: boolean }): L
     default: return { clip: 'sit_idle', face: 'sleepy', stand: false, ambient: true }; // idle
   }
 }
+
+/**
+ * One-shot idle variations (PRD §8), picked by state and pose every FLOURISH_EVERY seconds, so a
+ * room of agents doing the same thing doesn't move in lockstep. Seated clips need a seated agent.
+ */
+const FLOURISH: Partial<Record<AgentState, { sit?: string[]; stand?: string[] }>> = {
+  thinking: { sit: ['sit_head_scratch'] },
+  error: { sit: ['sit_head_scratch'] },
+  reading: { sit: ['sit_point', 'sit_sip_coffee'] },
+  delegating: { sit: ['sit_point'] },
+  typing: { sit: ['sit_sip_coffee'] },
+  idle: { sit: ['sit_sip_coffee', 'sit_head_scratch'] },
+};
+const FLOURISH_EVERY: [number, number] = [8, 20];
+const nextFlourish = () => FLOURISH_EVERY[0] + Math.random() * (FLOURISH_EVERY[1] - FLOURISH_EVERY[0]);
 
 function homeSpot(v: AgentView, index: number): Spot {
   if (v.kind === 'session' && v.deskId !== null) return deskSeat(v.deskId);
@@ -104,10 +119,19 @@ export class Actor {
   private removed = false;
   /** Seconds before this agent steps out of the elevator (arrivals queue up instead of overlapping). */
   private delay = 0;
+  /** Seconds until the next idle flourish. */
+  private flourishIn = nextFlourish();
+  /** A one-shot asked for (nod on click, bell on reaching reception), played once the pose allows. */
+  private pending: string | undefined;
+  /** A one-shot is playing; the state's loop resumes when it ends. */
+  private flourishing = false;
+  /** Half the agents dance the other dance. */
+  private altDance: boolean;
 
   constructor(v: AgentView) {
     this.id = v.id;
     this.kind = v.kind;
+    this.altDance = [...v.id].reduce((h, c) => h + c.charCodeAt(0), 0) % 2 === 1;
     this.scale = v.kind === 'subagent' ? 0.75 : 1;
     this.bodyMat = new THREE.MeshLambertMaterial({ color: v.colour, flatShading: true });
     this.body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, BODY_H - 0.44, 3, 8), this.bodyMat);
@@ -143,7 +167,37 @@ export class Actor {
     this.pose = !this.path.length && this.at?.seated ? 'sit' : 'stand';
     this.transitioning = false;
     t.setFace(this.look.face);
-    t.play(this.path.length ? 'walk' : this.clipForPose());
+    t.play(this.path.length ? this.walkClip() : this.clipForPose());
+  }
+
+  private walkClip() {
+    return this.state === 'leaving' ? 'walk_briefcase' : 'walk';
+  }
+
+  /** Start a pending or scheduled one-shot if one fits; true while one is playing. */
+  private flourish(dt: number, turning: boolean): boolean {
+    if (this.flourishing) return true;
+    if (turning) return false; // finish facing the desk first; a pending one-shot waits
+    const t = this.termi!;
+    let name = this.pending;
+    if (!name && !this.asleep) {
+      this.flourishIn -= dt;
+      if (this.flourishIn <= 0) {
+        this.flourishIn = nextFlourish();
+        const pick = this.onBreak ? { stand: ['stretch'] } : FLOURISH[this.state];
+        const options = (this.pose === 'sit' ? pick?.sit : !this.look.stand || this.onBreak ? pick?.stand : undefined) ?? [];
+        name = options[Math.floor(Math.random() * options.length)];
+      }
+    }
+    if (!name) return false;
+    this.pending = undefined;
+    const seated = name.startsWith('sit_') || name === 'nod_ack';
+    if (!t.has(name) || seated !== (this.pose === 'sit')) return false;
+    this.flourishing = true;
+    t.play(name, () => {
+      this.flourishing = false;
+    });
+    return true;
   }
 
   private setColour(colour: string) {
@@ -156,6 +210,10 @@ export class Actor {
 
   /** Apply the latest engine view. */
   update(v: AgentView, index: number) {
+    if (v.state !== this.state || v.asleep !== this.asleep || v.onBreak !== this.onBreak) {
+      this.flourishing = false; // the new state's clip takes over
+      this.pending = v.state === 'escalated' ? 'ring_bell' : undefined; // ding at the reception desk
+    }
     this.state = v.state;
     this.asleep = v.asleep;
     this.onBreak = v.onBreak;
@@ -178,6 +236,11 @@ export class Actor {
     this.look = lookFor({ state: 'leaving', asleep: false, onBreak: false });
     this.bubble.set('leaving', false);
     this.goTo(entrySpot);
+  }
+
+  /** Clicked: a quick nod (seated only; the clip is posed sitting). */
+  nod() {
+    if (this.pose === 'sit' && !this.path.length) this.pending = 'nod_ack';
   }
 
   /** Agents already present when the app starts appear in place instead of all walking in. */
@@ -206,7 +269,8 @@ export class Actor {
   private clipForPose() {
     const seatedClip = !this.look.stand;
     if (this.pose === 'sit') return seatedClip ? this.look.clip : 'sit_idle';
-    return seatedClip ? 'idle_stand' : this.look.clip;
+    if (seatedClip) return 'idle_stand';
+    return this.look.clip === 'dance_a' && this.altDance ? 'dance_b' : this.look.clip;
   }
 
   private transition(clip: 'sit_down' | 'stand_up', pose: 'sit' | 'stand') {
@@ -276,14 +340,16 @@ export class Actor {
     } else if (this.path.length) {
       if (this.pose === 'sit') this.transition('stand_up', 'stand');
       else {
-        t.play('walk');
+        t.play(this.walkClip());
         this.stepPath(dt);
       }
     } else {
       const turning = this.turnToSpot(dt);
       if (this.at?.seated && this.pose === 'stand') this.transition('sit_down', 'sit');
       else if (!this.at?.seated && this.pose === 'sit') this.transition('stand_up', 'stand');
-      else {
+      else if (this.flourish(dt, turning)) {
+        // a one-shot is playing; the loop below resumes when it ends
+      } else {
         const clip = this.clipForPose();
         if (clip === 'raise_hand_loop' && !t.playing.startsWith('raise_hand')) t.play('raise_hand_start', () => t.play('raise_hand_loop'));
         else if (!(clip === 'raise_hand_loop' && t.playing === 'raise_hand_start')) t.play(clip);
