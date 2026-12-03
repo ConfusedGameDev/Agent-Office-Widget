@@ -68,6 +68,17 @@
   #details .tools .mark { color: #5fd38d; width: 10px; }
   #details .tools li.bad .mark { color: #ff6a5a; }
   #details .hint { margin-top: 16px; color: #8d8a83; font-size: 11px; }
+  #details h4:first-of-type { margin-top: 6px; }
+  #details .usage { margin-top: 6px; min-width: 200px; }
+  #details .usage .row { display: flex; gap: 8px; font-size: 12px; }
+  #details .usage .row b { flex: 1; font-weight: 600; color: #fff; }
+  #details .usage .pct { color: #c9c6be; }
+  #details .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.14); overflow: hidden; margin-top: 3px; }
+  #details .bar span { display: block; height: 100%; background: #5fa8ff; }
+  #details .bar span.warm { background: #ffd166; }
+  #details .bar span.hot { background: #ff6a5a; }
+  #details .usage .when { color: #8d8a83; font-size: 11px; margin-top: 1px; }
+  #details:not(.panel) .hint { margin-top: 6px; }
 </style>
 </head>
 <body>

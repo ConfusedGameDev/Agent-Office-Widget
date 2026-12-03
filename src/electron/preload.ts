@@ -16,6 +16,7 @@ const api: OfficeApi = {
   toggleFullscreen: () => ipcRenderer.send(IPC.fullscreen),
   acknowledge: (id) => ipcRenderer.send(IPC.ack, id),
   focusTerminal: (id) => ipcRenderer.send(IPC.focusTerminal, id),
+  openClaudeApp: () => ipcRenderer.send(IPC.openClaudeApp),
 };
 
 contextBridge.exposeInMainWorld('office', api);

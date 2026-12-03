@@ -2,6 +2,8 @@
 // or the inspect panel on the right in full mode. Built with DOM text nodes only (no innerHTML), since
 // summaries and tool calls come from the agent's transcript.
 import type { AgentView, ToolCall } from '../core/types.ts';
+import type { Usage } from '../core/usage.ts';
+import type { StaffId } from './staff.ts';
 import type { WindowMode } from '../shared/ipc.ts';
 
 const STATE_TEXT: Record<AgentView['state'], string> = {
@@ -46,6 +48,44 @@ export function ago(ms: number) {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
+/** "in 2 h 10 min", or a weekday and time when it's more than a day away. */
+export function resetText(at: number, now: number) {
+  const ms = at - now;
+  if (ms <= 0) return 'resetting';
+  if (ms < 24 * 3600_000) return `resets in ${ago(ms)}`;
+  return `resets ${new Date(at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** The receptionist's usage card (PRD §3): one bar per reported window, as reported. */
+function usageNodes(u: Usage | undefined, now: number): Node[] {
+  if (!u || !u.windows.length) {
+    return [
+      h('div', 'state', 'Usage not available'),
+      h('div', 'hint', "It comes from Claude Code's status line and shows up after the next reply in any session."),
+    ];
+  }
+  const out: Node[] = [];
+  for (const w of u.windows) {
+    const pct = Math.round(w.usedPct);
+    const bar = h('div', 'bar');
+    const fill = h('span');
+    fill.style.width = `${w.usedPct}%`;
+    if (w.usedPct >= 90) fill.className = 'hot';
+    else if (w.usedPct >= 70) fill.className = 'warm';
+    bar.append(fill);
+    out.push(
+      h('div', 'usage', undefined,
+        h('div', 'row', undefined, h('b', '', w.label), h('span', 'pct', `${pct}% used`)),
+        bar,
+        h('div', 'when', w.resetsAt !== undefined ? resetText(w.resetsAt, now) : '')),
+    );
+  }
+  out.push(h('div', 'hint', `Updated ${ago(now - u.updatedAt)} ago`));
+  return out;
+}
+
+const STAFF_TITLE: Record<StaffId, string> = { receptionist: 'Receptionist', manager: 'Manager' };
+
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function todoLine(v: AgentView) {
@@ -67,6 +107,8 @@ function toolRow(c: ToolCall, now: number) {
 export class Details {
   private el: HTMLElement;
   private view: AgentView | undefined;
+  private staff: StaffId | undefined;
+  private usage: Usage | undefined;
   private mode: WindowMode = 'widget';
   private tick: ReturnType<typeof setInterval> | undefined;
   private linger: ReturnType<typeof setTimeout> | undefined;
@@ -78,12 +120,30 @@ export class Details {
     el.addEventListener('pointerdown', (e) => e.stopPropagation());
   }
 
+  /** The agent id, or `staff:<id>` for a staff card. */
   get id() {
-    return this.view?.id;
+    return this.view?.id ?? (this.staff && `staff:${this.staff}`);
   }
 
   open(v: AgentView) {
+    this.staff = undefined;
     this.view = v;
+    this.show();
+  }
+
+  openStaff(id: StaffId) {
+    this.view = undefined;
+    this.staff = id;
+    this.show();
+  }
+
+  /** Latest plan usage from the snapshot (shown on the receptionist's card). */
+  setUsage(u: Usage | undefined) {
+    this.usage = u;
+    if (this.staff === 'receptionist') this.render();
+  }
+
+  private show() {
     this.el.hidden = false;
     this.render();
     clearInterval(this.tick);
@@ -92,8 +152,9 @@ export class Details {
   }
 
   close() {
-    if (!this.view) return;
+    if (!this.view && !this.staff) return;
     this.view = undefined;
+    this.staff = undefined;
     this.el.hidden = true;
     this.el.replaceChildren();
     clearInterval(this.tick);
@@ -104,7 +165,7 @@ export class Details {
   setMode(m: WindowMode) {
     this.mode = m;
     this.el.classList.toggle('panel', m === 'full');
-    if (this.view) this.render();
+    if (this.view || this.staff) this.render();
   }
 
   /** A new snapshot: refresh, or close if the agent is gone. */
@@ -119,12 +180,12 @@ export class Details {
   /** Widget mode: the cursor left or came back. Cards don't stay up on their own. */
   cursorInside(inside: boolean) {
     clearTimeout(this.linger);
-    if (!inside && this.mode === 'widget' && this.view) this.linger = setTimeout(() => this.close(), WIDGET_LINGER_MS);
+    if (!inside && this.mode === 'widget' && (this.view || this.staff)) this.linger = setTimeout(() => this.close(), WIDGET_LINGER_MS);
   }
 
   /** Widget mode: put the card above the agent's head (screen px), kept inside the window. */
   place(head: { x: number; y: number } | null) {
-    if (!this.view || this.mode !== 'widget') return;
+    if ((!this.view && !this.staff) || this.mode !== 'widget') return;
     if (!head) {
       this.el.style.visibility = 'hidden';
       return;
@@ -141,7 +202,25 @@ export class Details {
     this.el.style.visibility = 'visible';
   }
 
+  private closeButton() {
+    const x = h('button', 'close', '×');
+    x.type = 'button';
+    x.title = 'Close (Esc)';
+    x.addEventListener('click', () => this.close());
+    return x;
+  }
+
+  private renderStaff(id: StaffId) {
+    const head = h('div', 'head', undefined, h('b', '', STAFF_TITLE[id]));
+    if (this.mode === 'full') head.append(this.closeButton());
+    const kids: Node[] = [head];
+    if (id === 'receptionist') kids.push(h('h4', '', 'Plan usage'), ...usageNodes(this.usage, Date.now()));
+    else kids.push(h('div', 'state', 'Double-click to open the Claude app.'));
+    this.el.replaceChildren(...kids);
+  }
+
   private render() {
+    if (this.staff) return this.renderStaff(this.staff);
     const v = this.view;
     if (!v) return;
     const now = Date.now();
@@ -152,13 +231,7 @@ export class Details {
     dot.style.background = v.colour;
     const name = v.kind === 'subagent' ? `${v.label} (intern)` : v.label;
     const head = h('div', 'head', undefined, dot, h('b', '', name));
-    if (full) {
-      const x = h('button', 'close', '×');
-      x.type = 'button';
-      x.title = 'Close (Esc)';
-      x.addEventListener('click', () => this.close());
-      head.append(x);
-    }
+    if (full) head.append(this.closeButton());
     kids.push(head);
     kids.push(h('div', 'state', `${stateLine(v)} · ${ago(now - v.since)}`));
     const task = v.taskSummary || v.title;

@@ -183,6 +183,10 @@ const CUBICLE_COLS = [6.8, 8.1];
 export const CUBICLES: Point[] = CUBICLE_ROWS.flatMap((z) => CUBICLE_COLS.map((x) => ({ x, z })));
 
 const RECEPTION = { x: -4.6, z: 0.5, rot: -45 };
+/** Receptionist's seat, counter-local x (the counter's curved front is at +0.55..0.82). */
+const RECEPTION_SEAT_LX = -0.2;
+/** The manager's workstation (PRD §6.1). */
+const MANAGER_DESK = { x: -5.5, z: -3.3, rot: 0 };
 const COOLER = { x: -6.45, z: 3.5, rot: 90 };
 const BREAK_TABLES: Point[] = [
   { x: 3.4, z: -2.95 },
@@ -224,6 +228,8 @@ function buildPlacements(): Placement[] {
 
   // Reception, entrance, waiting area, copier corner, water cooler.
   p.push({ prop: 'SM_ReceptionCounter', x: RECEPTION.x, z: RECEPTION.z, rot: RECEPTION.rot });
+  // The receptionist's chair (PRD §6.1), behind the counter's work shelf, facing the bell side.
+  p.push({ prop: 'SM_OfficeChair', ...local(RECEPTION.x, RECEPTION.z, RECEPTION.rot, RECEPTION_SEAT_LX, 0), rot: RECEPTION.rot + 90 });
   p.push({ prop: 'SM_ServiceBell', ...local(RECEPTION.x, RECEPTION.z, RECEPTION.rot, 0.65, 0), y: 1.05, tag: 'bell' });
   p.push({ prop: 'SM_Door', x: DOOR.x - 0.03, z: DOOR.z0, tag: 'door' });
   p.push({ prop: 'SM_Couch', x: -6.35, z: -0.15, rot: 90 });
@@ -238,7 +244,7 @@ function buildPlacements(): Placement[] {
   p.push({ prop: 'SM_Plant', x: -8.6, z: 0.1 });
 
   // Manager's office.
-  p.push(...workstation(-5.5, -3.3, 0));
+  p.push(...workstation(MANAGER_DESK.x, MANAGER_DESK.z, MANAGER_DESK.rot));
   p.push({ prop: 'SM_FilingCabinet', x: -6.45, z: -2.6, rot: 90 });
   p.push({ prop: 'SM_Bookshelf', x: -4.75, z: -4.3, rot: 180 });
 
@@ -297,6 +303,13 @@ export const receptionSpot: Spot = (() => {
   const p = local(RECEPTION.x, RECEPTION.z, RECEPTION.rot, 1.3, 0);
   return { ...p, face: faceTowards(p, RECEPTION), seated: false };
 })();
+
+/** Staff seats (PRD §6.1): always occupied, never walked to. */
+export const receptionistSeat: Spot = (() => {
+  const p = local(RECEPTION.x, RECEPTION.z, RECEPTION.rot, RECEPTION_SEAT_LX, 0);
+  return { ...p, face: faceTowards(p, local(RECEPTION.x, RECEPTION.z, RECEPTION.rot, 1, 0)), seated: true };
+})();
+export const managerSeat: Spot = { ...local(MANAGER_DESK.x, MANAGER_DESK.z, MANAGER_DESK.rot, 0, -SEAT_BEHIND), face: rad(MANAGER_DESK.rot), seated: true };
 
 /** Overflow (no desk or cubicle free): the break-room table chairs. */
 const OVERFLOW = BREAK_TABLES.flatMap(tableSeats);

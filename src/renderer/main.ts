@@ -9,6 +9,7 @@ import { loadAssets, type Assets } from './assets.ts';
 import { buildModelOffice, buildOffice, type Office } from './office.ts';
 import { OfficeFx } from './officeFx.ts';
 import { play as playSound } from './sounds.ts';
+import { Staff, type StaffId } from './staff.ts';
 
 declare global {
   interface Window {
@@ -46,6 +47,9 @@ let nextArrivalAt = 0;
 const prevState = new Map<string, AgentView['state']>();
 const rig = new CameraRig();
 const actors = new Map<string, Actor>();
+/** Receptionist and manager (PRD §6.1): always there, not agents. */
+const staff = new Map<StaffId, Staff>((['receptionist', 'manager'] as const).map((id) => [id, new Staff(id)]));
+for (const s of staff.values()) scene.add(s.group);
 const details = new Details(document.getElementById('details')!);
 details.onChange = () => wake();
 
@@ -91,6 +95,7 @@ function apply(s: Snapshot) {
   updateDesks(s.agents);
   updateBadge(s);
   details.update(s.agents);
+  details.setUsage(s.usage);
   wake();
 }
 
@@ -153,10 +158,16 @@ function overDiorama(e: MouseEvent) {
   return raycaster.intersectObject(office.hitBox, false).length > 0;
 }
 
-function actorAt(e: MouseEvent): string | undefined {
+type Picked = { actor: string } | { staff: StaffId } | undefined;
+
+/** The agent or staff member under the cursor (nearest wins). */
+function pick(e: MouseEvent): Picked {
   rayFrom(e);
-  const hits = raycaster.intersectObjects([...actors.values()].flatMap((a) => a.pickables), false);
-  return hits[0]?.object.userData.actorId;
+  const targets = [...actors.values()].flatMap((a) => a.pickables).concat([...staff.values()].flatMap((s) => s.pickables));
+  const o = raycaster.intersectObjects(targets, false)[0]?.object;
+  if (o?.userData.actorId) return { actor: o.userData.actorId };
+  if (o?.userData.staffId) return { staff: o.userData.staffId };
+  return undefined;
 }
 
 function setInteractive(on: boolean) {
@@ -199,10 +210,12 @@ canvas.addEventListener('pointerup', (e) => {
   dragging = false;
   canvas.releasePointerCapture(e.pointerId);
   if (moved < 4) {
-    const id = actorAt(e);
+    const p = pick(e);
+    const id = p && 'actor' in p ? p.actor : undefined;
     const v = id ? lastSnapshot?.agents.find((a) => a.id === id) : undefined;
     if (id) api.acknowledge(id);
     if (v) details.open(v);
+    else if (p && 'staff' in p) details.openStaff(p.staff);
     else details.close();
   }
   if (mode === 'widget' && !overDiorama(e)) {
@@ -211,9 +224,10 @@ canvas.addEventListener('pointerup', (e) => {
   }
 });
 canvas.addEventListener('dblclick', (e) => {
-  const id = actorAt(e);
-  if (id) api.focusTerminal(id);
-  else if (mode === 'widget') api.setMode('full');
+  const p = pick(e);
+  if (p && 'actor' in p) api.focusTerminal(p.actor);
+  else if (p?.staff === 'manager') api.openClaudeApp();
+  else if (!p && mode === 'widget') api.setMode('full');
 });
 canvas.addEventListener(
   'wheel',
@@ -282,6 +296,12 @@ function frame() {
       }
     }
     if (fx) motion = Math.max(motion, fx.tick(dt, actors.values(), now)) as Motion;
+    // Staff idle forever. In an empty widget nobody is watching closely: keep their pose, draw nothing.
+    const watched = mode === 'full' || actors.size > 0 || interactive === true || details.id !== undefined;
+    for (const s of staff.values()) {
+      const m = s.tick(dt);
+      if (watched) motion = Math.max(motion, m) as Motion;
+    }
     if (rig.update(dt, now)) motion = Motion.Active;
     if ((motion !== Motion.Still || dirty) && !contextLost) {
       renderer.render(scene, rig.camera);
@@ -303,10 +323,11 @@ function frame() {
 const headPos = new THREE.Vector3();
 /** Keep the widget card over its agent's head. */
 function placeDetails() {
-  const a = details.id ? actors.get(details.id) : undefined;
+  const id = details.id;
+  const a = id?.startsWith('staff:') ? staff.get(id.slice(6) as StaffId) : id ? actors.get(id) : undefined;
   if (!a) return details.place(null);
   headPos.copy(a.group.position);
-  headPos.y += 1.55 * a.group.scale.y;
+  headPos.y += (id?.startsWith('staff:') ? 1.3 : 1.55) * a.group.scale.y; // staff are seated
   headPos.project(rig.camera);
   const visible = headPos.z < 1 && Math.abs(headPos.x) <= 1.1 && Math.abs(headPos.y) <= 1.1;
   details.place(visible ? { x: ((headPos.x + 1) / 2) * window.innerWidth, y: ((1 - headPos.y) / 2) * window.innerHeight } : null);
@@ -366,6 +387,7 @@ document.addEventListener('visibilitychange', () => {
 
 // Dev capture hooks in main: __look pins the camera, __details opens a card, __debug reports state.
 (window as unknown as { __details: (id: string) => void }).__details = (id) => {
+  if (id.startsWith('staff:')) return details.openStaff(id.slice(6) as StaffId);
   const v = lastSnapshot?.agents.find((a) => a.id === id);
   if (v) details.open(v);
 };
@@ -386,6 +408,7 @@ loadAssets()
     office = buildModelOffice(a);
     scene.add(office.root);
     for (const actor of actors.values()) actor.useModel(a);
+    for (const s of staff.values()) s.useModel(a);
     fx = new OfficeFx(office, a, () => playSound('bell'));
     if (office.glass) office.glass.visible = mode === 'full';
     if (lastSnapshot) updateDesks(lastSnapshot.agents);

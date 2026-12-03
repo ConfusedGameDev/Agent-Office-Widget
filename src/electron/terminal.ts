@@ -124,6 +124,12 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   try {
     if ($p[0] -eq 'up') { [Console]::Out.WriteLine([Office]::Up([uint32]$p[1])) }
     elseif ($p[0] -eq 'focus') { [Console]::Out.WriteLine([Office]::Focus([uint32]$p[1])) }
+    elseif ($p[0] -eq 'app') {
+      # The Claude desktop app: a claude.exe under AnthropicClaude (Claude Code's CLI is also claude.exe)
+      # with a visible main window. Hidden to the tray = no main window = 'none' (the caller launches it).
+      $app = Get-Process claude -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.Path -like '*\AnthropicClaude\*' } | Select-Object -First 1
+      if ($app) { [Console]::Out.WriteLine('focus ' + [Office]::FocusWindow($app.MainWindowHandle)) } else { [Console]::Out.WriteLine('none') }
+    }
     elseif ($p[0] -eq 'session') { [Console]::Out.WriteLine((Focus-Session ([uint32]$p[1]) ([uint32]$p[2]))) }
     else { [Console]::Out.WriteLine('?') }
   } catch { [Console]::Out.WriteLine('error ' + $_.Exception.Message) }
@@ -273,6 +279,29 @@ export async function focusTerminal(sessionId: string): Promise<boolean> {
     return ok;
   } catch (err) {
     log('[terminal] focus failed:', String(err instanceof Error ? err.message : err));
+    return false;
+  }
+}
+
+/** Start-menu AppID of the Claude desktop app (Squirrel install). */
+const CLAUDE_APP_ID = 'com.squirrel.AnthropicClaude.claude';
+
+/**
+ * The manager's double-click (PRD §3): bring the Claude desktop app to the front, or start it.
+ * Starting it while it sits hidden in the tray makes the running copy show its window (single instance).
+ */
+export async function focusClaudeApp(): Promise<boolean> {
+  try {
+    const how = process.platform === 'win32' ? await helper.ask('app') : 'none';
+    if (how === 'focus True') {
+      log('[claude-app] focused');
+      return true;
+    }
+    log('[claude-app]', how === 'none' ? 'no window: launching' : `focus failed (${how}): launching`);
+    execFile('explorer.exe', ['shell:AppsFolder\\' + CLAUDE_APP_ID], () => {}); // explorer exits 1 even on success
+    return true;
+  } catch (err) {
+    log('[claude-app] failed:', String(err instanceof Error ? err.message : err));
     return false;
   }
 }

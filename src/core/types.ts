@@ -1,4 +1,5 @@
 // Shared types for the state engine. See PRD §4 (states) and §10 (data contracts).
+import type { Usage } from './usage.ts';
 
 export type AgentState =
   | 'arriving'
@@ -92,6 +93,8 @@ export interface Snapshot {
   at: number;
   agents: AgentView[];
   counts: { raiseHand: number; dancing: number; working: number };
+  /** Plan usage for the receptionist's card (status line `rate_limits`); absent until reported. */
+  usage?: Usage;
 }
 
 export interface TranscriptInfo {

@@ -877,6 +877,12 @@
    "rot": -45
   },
   {
+   "prop": "SM_OfficeChair",
+   "x": -4.7414,
+   "z": 0.3586,
+   "rot": 45
+  },
+  {
    "prop": "SM_ServiceBell",
    "x": -4.1404,
    "z": 0.9596,

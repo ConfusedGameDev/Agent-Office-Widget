@@ -9,6 +9,13 @@ import type { Assets } from './assets.ts';
 const ONCE = new Set(['sit_down', 'stand_up', 'raise_hand_start', 'fist_pump']);
 const FADE = 0.2;
 
+/**
+ * Body meshes in SK_Termi.glb that share the rig: Termi (agents) and the staff variants (PRD §6.1).
+ * A variant missing from the file falls back to Termi, so code can ship before the model.
+ */
+export type Variant = 'Termi' | 'Receptionist' | 'Manager';
+const VARIANT_MESH = /^SK_(Termi|Receptionist|Manager)$/;
+
 export class Termi {
   readonly root: THREE.Object3D;
   private mixer: THREE.AnimationMixer;
@@ -21,8 +28,19 @@ export class Termi {
   private onDone: (() => void) | undefined;
   face: Face = 'neutral';
 
-  constructor(assets: Assets) {
+  /** The variant actually shown (Termi if the requested one isn't in the file). */
+  readonly variant: Variant;
+
+  constructor(assets: Assets, variant: Variant = 'Termi') {
     this.root = SkeletonUtils.clone(assets.termi.scene);
+    // Each variant is a node SK_<Variant> (a skinned mesh, or a group of them, glTF splits by material).
+    const bodies = new Map<string, THREE.Object3D>();
+    this.root.traverse((o) => {
+      const m = o.name.match(VARIANT_MESH);
+      if (m && !bodies.has(m[1])) bodies.set(m[1], o);
+    });
+    this.variant = bodies.has(variant) ? variant : 'Termi';
+    for (const [name, node] of bodies) node.visible = name === this.variant;
     // Own materials: tint uniform and face offset are per agent.
     this.root.traverse((o) => {
       const mesh = o as THREE.Mesh;

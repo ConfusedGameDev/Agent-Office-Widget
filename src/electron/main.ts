@@ -8,7 +8,7 @@ import { createRuntime, portInUseMessage, type Runtime } from '../runtime.ts';
 import { IPC, type WindowMode } from '../shared/ipc.ts';
 import { createTray, setTrayAlert } from './tray.ts';
 import { log } from './log.ts';
-import { focusTerminal, identifyHookClient, stopTerminalHelper, warmTerminalHelper } from './terminal.ts';
+import { focusClaudeApp, focusTerminal, identifyHookClient, stopTerminalHelper, warmTerminalHelper } from './terminal.ts';
 import { WindowManager } from './window.ts';
 
 const PORT = Number(process.env.AGENT_OFFICE_PORT ?? 47800);
@@ -95,6 +95,8 @@ async function start() {
     const agent = typeof id === 'string' ? runtime?.snapshot().agents.find((a) => a.id === id) : undefined;
     if (agent) void focusTerminal(agent.sessionId); // sub-agents share their session's terminal
   });
+
+  ipcMain.on(IPC.openClaudeApp, () => void focusClaudeApp());
 
   globalShortcut.register('Control+Alt+O', () => wm?.toggleVisible());
 

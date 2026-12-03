@@ -4,6 +4,7 @@ import { StateEngine } from './core/engine.ts';
 import { normalizeHook } from './core/normalize.ts';
 import { TranscriptTail } from './core/transcript.ts';
 import type { Snapshot } from './core/types.ts';
+import { UsageStore } from './core/usage.ts';
 import { createEventServer } from './server/server.ts';
 
 const TICK_MS = 250;
@@ -30,6 +31,12 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
   const engine = new StateEngine();
   const tails = new Map<string, TranscriptTail>();
   const timers: NodeJS.Timeout[] = [];
+  const usage = new UsageStore();
+  /** Usage changed since the last publish (it isn't part of the engine's own change tracking). */
+  let usageDirty = false;
+  /** Windows that reset drop out of the card: republish when the next one passes. */
+  let usageExpiry = Infinity;
+  const snap = (now: number): Snapshot => ({ ...engine.snapshot(now), usage: usage.current(now) });
 
   const server = createEventServer(
     {
@@ -42,14 +49,24 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
         return opts.onHookClient?.(ev.sessionId, client.port, opts.port);
       },
       onAck: (id) => acknowledge(id),
-      snapshot: () => engine.snapshot(Date.now()),
+      onStatusLine(payload) {
+        const now = Date.now();
+        if (!usage.ingest(payload, now)) return;
+        usageDirty = true;
+        publish(now);
+      },
+      snapshot: () => snap(Date.now()),
     },
     { token: opts.token, debugHtml: opts.debugHtml },
   );
 
   function publish(now: number) {
-    if (!engine.tick(now)) return;
-    const s = engine.snapshot(now);
+    const changed = engine.tick(now);
+    if (now >= usageExpiry) usageDirty = true;
+    if (!changed && !usageDirty) return;
+    usageDirty = false;
+    const s = snap(now);
+    usageExpiry = Math.min(Infinity, ...(s.usage?.windows.map((w) => w.resetsAt ?? Infinity) ?? []));
     server.broadcast(s);
     opts.onSnapshot?.(s);
   }
@@ -89,7 +106,7 @@ export function createRuntime(opts: RuntimeOptions): Runtime {
       timers.forEach(clearInterval);
       server.close();
     },
-    snapshot: () => engine.snapshot(Date.now()),
+    snapshot: () => snap(Date.now()),
     acknowledge,
   };
 }

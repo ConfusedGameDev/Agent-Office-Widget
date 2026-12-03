@@ -5,6 +5,8 @@
 //   GET  /state     current snapshot as JSON
 //   GET  /stream    snapshots as server-sent events
 //   POST /ack/:id   acknowledge an agent (stop its dance)
+//   POST /statusline  status line input (plan usage, PRD §5.7); answered 204 with no body, so the
+//                   status line command prints nothing
 import http from 'node:http';
 import fs from 'node:fs';
 import type { Snapshot } from '../core/types.ts';
@@ -17,6 +19,7 @@ export interface ServerHandlers {
   /** May return a promise: the 204 waits for it (capped), keeping the hook's process alive meanwhile. */
   onHook(payload: unknown, client: { port: number }): void | Promise<unknown>;
   onAck(agentId: string): boolean;
+  onStatusLine?(payload: unknown): void;
   snapshot(): Snapshot;
 }
 
@@ -33,6 +36,25 @@ export function createEventServer(h: ServerHandlers, opts: { token?: string; deb
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
+
+    if (req.method === 'POST' && url.pathname === '/statusline') {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      req.on('data', (c: Buffer) => {
+        size += c.length;
+        if (size <= 1024 * 1024) chunks.push(c);
+      });
+      req.on('end', () => {
+        res.writeHead(204).end();
+        if (size > 1024 * 1024) return;
+        try {
+          h.onStatusLine?.(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        } catch (err) {
+          console.warn('bad status line payload:', (err as Error).message);
+        }
+      });
+      return;
+    }
 
     if (req.method === 'POST' && url.pathname === '/hook') {
       if (opts.token && req.headers['x-agent-office-token'] !== opts.token) {

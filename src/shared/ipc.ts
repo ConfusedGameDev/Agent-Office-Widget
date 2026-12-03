@@ -13,6 +13,8 @@ export interface OfficeApi {
   acknowledge(agentId: string): void;
   /** Bring the agent's terminal window to the front (sub-agents: their session's). */
   focusTerminal(agentId: string): void;
+  /** The manager's double-click: bring the Claude desktop app to the front, or start it. */
+  openClaudeApp(): void;
 }
 
 export const IPC = {
@@ -24,4 +26,5 @@ export const IPC = {
   ack: 'office:ack',
   ready: 'office:ready',
   focusTerminal: 'office:focus-terminal',
+  openClaudeApp: 'office:open-claude-app',
 } as const;

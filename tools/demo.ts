@@ -1,5 +1,5 @@
 // Post a fake office scenario to a running engine/widget: one session per state worth seeing.
-// Usage: node tools/demo.ts [port] [escalate]   (default 47800; use a spare port, e.g. AGENT_OFFICE_PORT=47801, to keep real sessions out)
+// Usage: node tools/demo.ts [port] [escalate] [usage]   (default 47800; use a spare port, e.g. AGENT_OFFICE_PORT=47801, to keep real sessions out)
 const port = Number(process.argv[2] ?? 47800);
 const url = `http://127.0.0.1:${port}/hook`;
 
@@ -58,4 +58,21 @@ if (process.argv.includes('escalate')) {
   await new Promise((r) => setTimeout(r, 6000));
   await post(ask.id, ask.cwd, 'Notification', { notification_type: 'idle_prompt' });
   console.log('escalated', ask.id);
+}
+
+// Plan usage for the receptionist's card (status line input, PRD §5.7). Demo numbers.
+if (process.argv.includes('usage')) {
+  const now = Math.floor(Date.now() / 1000);
+  await fetch(`http://127.0.0.1:${port}/statusline`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: { display_name: 'Demo' },
+      rate_limits: {
+        five_hour: { used_percentage: 37, resets_at: now + 2 * 3600 + 600 },
+        seven_day: { used_percentage: 74, resets_at: now + 4 * 86400 },
+      },
+    }),
+  });
+  console.log('usage posted');
 }
