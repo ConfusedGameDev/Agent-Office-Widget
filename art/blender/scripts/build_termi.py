@@ -224,9 +224,10 @@ def build():
     return coll
 
 
-coll = build()
-tris = 0
-for ob in coll.objects:
-    ob.data.calc_loop_triangles()
-    tris += len(ob.data.loop_triangles)
-print(f"Termi blockout: {len(coll.objects)} parts, {tris} triangles")
+if __name__ == "__main__":  # build_staff.py imports the helpers without building
+    coll = build()
+    tris = 0
+    for ob in coll.objects:
+        ob.data.calc_loop_triangles()
+        tris += len(ob.data.loop_triangles)
+    print(f"Termi blockout: {len(coll.objects)} parts, {tris} triangles")

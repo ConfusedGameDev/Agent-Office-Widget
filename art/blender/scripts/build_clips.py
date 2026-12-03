@@ -48,6 +48,8 @@ SIT = P(
 SIT_HANDS_ON_DESK = P(SIT, arms((-35, 0, 6), (-70, 0, 0)))
 # Arms are shorter than the head is wide: overhead poses must swing outwards to clear the CRT. Past horizontal, X flips the Z sense: Z < 0 is outwards.
 RAISED_R = arms((-165, 0, -38), (-10, 0, 0), side="R")
+# Right hand up at the side of the head (the receptionist's headset ear cup).
+PHONE_R = arms((-150, 0, -10), (-40, 0, 0), side="R")  # hand on the ear cup (found by a grid search on the rig)
 
 CLIPS = {
     # name: (loop, [(frame, pose), ...])
@@ -113,6 +115,22 @@ CLIPS = {
         (30, P(arms((-165, 0, -40), side="LR"), hips_z=0.05, spine=(-5, 0, 0))),
         (36, P(arms((-150, 0, -40), (-30, 0, 0), side="R"), arms((-20, 0, 25), side="L"), spine=(0, 0, -10), head=(0, 0, 10), antenna=(0, 0, 12))),
         (42, P(arms((-165, 0, -40), side="LR"), hips_z=0.05, spine=(-5, 0, 0))),
+        (48, None),
+    ]),
+    # Staff (PRD §6.1). Receptionist: on the phone (hand to the headset, nodding as she talks) and
+    # looking up when an escalated agent rings the bell.
+    "sit_phone": (True, [
+        (0, P(SIT_HANDS_ON_DESK, PHONE_R, head=(-4, 0, -8), spine=(3, 0, 0))),
+        (12, P(SIT_HANDS_ON_DESK, PHONE_R, head=(2, 0, -10), spine=(4, 0, 0), antenna=(0, 0, 6))),
+        (24, P(SIT_HANDS_ON_DESK, PHONE_R, head=(-5, 0, -6), spine=(3, 0, 0))),
+        (40, P(SIT_HANDS_ON_DESK, PHONE_R, head=(3, 0, -12), spine=(4, 0, 0), antenna=(0, 0, -5))),
+        (56, P(SIT_HANDS_ON_DESK, PHONE_R, head=(-3, 0, -8), spine=(3, 0, 0))),
+        (72, None),
+    ]),
+    "sit_look_up": (True, [
+        (0, P(SIT, head=(-16, 0, 0), spine=(-5, 0, 0), antenna=(-6, 0, 0))),
+        (18, P(SIT, head=(-18, 0, 5), spine=(-6, 0, 0), antenna=(4, 0, 6))),
+        (36, P(SIT, head=(-16, 0, -4), spine=(-5, 0, 0), antenna=(-4, 0, -6))),
         (48, None),
     ]),
     "fist_pump": (False, [

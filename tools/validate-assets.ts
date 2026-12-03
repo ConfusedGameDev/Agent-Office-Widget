@@ -28,12 +28,14 @@ export interface Spec {
 
 const TERMI_CLIPS = [
   'idle_stand', 'walk', 'sit_down', 'stand_up', 'sit_idle', 'sit_think', 'sit_type', 'sit_type_fast',
-  'sit_read', 'raise_hand_start', 'raise_hand_loop', 'dance_a', 'fist_pump',
+  'sit_read', 'raise_hand_start', 'raise_hand_loop', 'dance_a', 'fist_pump', 'sit_phone', 'sit_look_up',
 ];
 
 export const SPECS: Spec[] = [
   {
-    file: 'SK_Termi.glb', maxTris: 1500, maxJoints: 24, maxBytes: 512 * 1024,
+    // Three bodies on one rig: Termi and the staff variants (PRD §6.1), each within Termi's budget.
+    file: 'SK_Termi.glb', maxTris: 3 * 1500, maxJoints: 24, maxBytes: 512 * 1024,
+    nodes: { SK_Termi: 1500, SK_Receptionist: 1500, SK_Manager: 1500 },
     clips: TERMI_CLIPS, sockets: ['socket_hand_R', 'socket_head_top'], oneInfluence: true, needsColor: true,
   },
   {

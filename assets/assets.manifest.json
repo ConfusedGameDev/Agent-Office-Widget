@@ -25,6 +25,8 @@
       "thigh.R",
       "hips",
       "root",
+      "SK_Manager",
+      "SK_Receptionist",
       "SK_Termi",
       "SK_Termi_Rig"
     ],
@@ -48,6 +50,12 @@
         "seconds": 0.792
       },
       "sit_idle": {
+        "seconds": 3
+      },
+      "sit_look_up": {
+        "seconds": 2
+      },
+      "sit_phone": {
         "seconds": 3
       },
       "sit_read": {

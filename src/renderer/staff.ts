@@ -22,7 +22,7 @@ interface Role {
 }
 
 const ROLES: Record<StaffId, Role> = {
-  // Typing at the counter; answers the phone (sit_phone) once that clip exists (M7 F).
+  // Typing at the counter, now and then on the phone (her headset).
   receptionist: { variant: 'Receptionist', seat: receptionistSeat, tint: '#b07acc', face: 'neutral', idles: ['sit_type', 'sit_idle', 'sit_phone'] },
   manager: { variant: 'Manager', seat: managerSeat, tint: '#22252b', face: 'neutral', idles: ['sit_read', 'sit_idle', 'sit_think'] },
 };
@@ -40,6 +40,8 @@ export class Staff {
   private role: Role;
   private nextIdle = 0;
   private t = 0;
+  /** Someone is ringing the bell: look up (receptionist) instead of idling. */
+  private alert = false;
 
   constructor(id: StaffId) {
     this.id = id;
@@ -64,17 +66,32 @@ export class Staff {
     t.play('sit_idle');
     this.group.add(t.root);
     this.nextIdle = 0;
+    if (this.alert) {
+      this.alert = false;
+      this.setAlert(true);
+    }
   }
 
   setFace(face: Face) {
     this.termi?.setFace(face);
   }
 
+  /** An escalated agent is at the counter ringing the bell (PRD §6.1). Only the receptionist reacts. */
+  setAlert(on: boolean) {
+    if (this.id !== 'receptionist' || on === this.alert) return;
+    this.alert = on;
+    const t = this.termi;
+    if (!t) return;
+    t.setFace(on ? 'alert' : this.role.face);
+    if (on && t.has('sit_look_up')) t.play('sit_look_up');
+    else this.nextIdle = this.t; // back to idling now
+  }
+
   tick(dt: number): Motion {
     const t = this.termi;
     if (!t) return Motion.Still;
     this.t += dt;
-    if (this.t >= this.nextIdle) {
+    if (!this.alert && this.t >= this.nextIdle) {
       const ok = this.role.idles.filter((c) => t.has(c));
       // Weighted towards the first clip: it's what this role mostly does.
       const pick = Math.random() < 0.6 ? ok[0] : ok[Math.floor(Math.random() * ok.length)];

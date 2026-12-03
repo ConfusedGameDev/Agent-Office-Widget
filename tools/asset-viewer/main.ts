@@ -6,7 +6,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { DESK_COLOURS } from '../../src/core/desks.ts';
 import { applyTint, FACES, prepareAsset, setFace, makeTintable, type Face } from '../../src/renderer/assetMaterials.ts';
-import { deskSeat, cubicleSeat, breakSpot, PLACEMENTS } from '../../src/renderer/layout.ts';
+import { deskSeat, cubicleSeat, breakSpot, managerSeat, PLACEMENTS, receptionistSeat } from '../../src/renderer/layout.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -89,8 +89,17 @@ let tint = DESK_COLOURS[0];
 let face: Face = 'neutral';
 let current: THREE.AnimationAction | undefined;
 
-function termiView(): View {
+const BODIES = ['SK_Termi', 'SK_Receptionist', 'SK_Manager'];
+/** SK_Termi.glb holds three bodies on one rig (PRD §6.1): show one. */
+function showBody(root: THREE.Object3D, body: string) {
+  root.traverse((o) => {
+    if (BODIES.includes(o.name)) o.visible = o.name === body;
+  });
+}
+
+function termiView(body = 'SK_Termi'): View {
   const root = termi.scene;
+  showBody(root, body);
   return { root, clips: termi.animations, mixer: new THREE.AnimationMixer(root), extraMixers: [], faces: true };
 }
 
@@ -126,10 +135,13 @@ function officeView(): View {
     [{ ...cubicleSeat(0), y: 0 }, 'sit_read', DESK_COLOURS[1], 0.75],
     [{ ...breakSpot(0), y: 0 }, 'idle_stand', DESK_COLOURS[4], 1],
     [{ ...breakSpot(3), y: 0 }, 'idle_stand', DESK_COLOURS[5], 1],
+    [{ ...receptionistSeat, y: 0 }, 'sit_type', 'SK_Receptionist', 1],
+    [{ ...managerSeat, y: 0 }, 'sit_read', 'SK_Manager', 1],
   ];
   for (const [spot, clipName, colour, scale] of crew) {
     const t = SkeletonUtils.clone(termi.scene);
-    applyTint(t, colour);
+    showBody(t, colour.startsWith('SK_') ? colour : 'SK_Termi');
+    if (!colour.startsWith('SK_')) applyTint(t, colour);
     t.position.set(spot.x, 0, spot.z);
     t.rotation.y = spot.face;
     t.scale.setScalar(scale);
@@ -145,7 +157,7 @@ function officeView(): View {
 function show(name: string) {
   if (view) scene.remove(view.root);
   current = undefined;
-  view = name === 'SK_Termi' ? termiView() : name === 'office' ? officeView() : propView(name);
+  view = BODIES.includes(name) ? termiView(name) : name === 'office' ? officeView() : propView(name);
   scene.add(view.root);
   grid.visible = name !== 'office';
   frame(view.root, name === 'office' ? 0.9 : 0.35);
@@ -157,7 +169,7 @@ function show(name: string) {
   info(name);
   // Start on the first loop-ish clip so there is motion right away.
   const first = view.clips.find((c) => c.name.startsWith('idle')) ?? view.clips[0];
-  if (first && name === 'SK_Termi') play(first);
+  if (first && BODIES.includes(name)) play(first);
 }
 
 function play(clip: THREE.AnimationClip) {
@@ -212,7 +224,7 @@ function info(name: string) {
 }
 
 const select = $<HTMLSelectElement>('model');
-for (const [value, label] of [['SK_Termi', 'Termi'], ['office', 'Office (layout.ts + models)'], ...propNames.map((n) => [n, n])]) {
+for (const [value, label] of [['SK_Termi', 'Termi'], ['SK_Receptionist', 'Receptionist'], ['SK_Manager', 'Manager'], ['office', 'Office (layout.ts + models)'], ...propNames.map((n) => [n, n])]) {
   select.add(new Option(label, value));
 }
 select.onchange = () => show(select.value);

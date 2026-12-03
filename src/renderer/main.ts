@@ -96,6 +96,7 @@ function apply(s: Snapshot) {
   updateBadge(s);
   details.update(s.agents);
   details.setUsage(s.usage);
+  staff.get('receptionist')!.setAlert(s.agents.some((a) => a.state === 'escalated'));
   wake();
 }
 
