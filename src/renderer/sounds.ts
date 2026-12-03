@@ -4,13 +4,28 @@
 type Sound = 'chime' | 'bell' | 'jingle';
 
 let muted = false;
+/** Mute also silences a sound that is already playing (its notes are scheduled up front). */
 export function setMuted(on: boolean) {
   muted = on;
+  if (master && ctx) {
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, 0.015); // ~50 ms fade: no click
+  }
 }
 const VOLUME = 0.18;
 
 let ctx: AudioContext | undefined;
-const audio = () => (ctx ??= new AudioContext());
+/** Every note goes through this, so mute can cut sounds mid-play. */
+let master: GainNode | undefined;
+const audio = () => {
+  if (!ctx) {
+    ctx = new AudioContext();
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : 1;
+    master.connect(ctx.destination);
+  }
+  return ctx;
+};
 
 /** One decaying sine partial. */
 function tone(freq: number, start: number, dur: number, gain: number) {
@@ -23,7 +38,7 @@ function tone(freq: number, start: number, dur: number, gain: number) {
   g.gain.setValueAtTime(0, t0);
   g.gain.linearRampToValueAtTime(gain * VOLUME, t0 + 0.005);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  osc.connect(g).connect(a.destination);
+  osc.connect(g).connect(master!);
   osc.start(t0);
   osc.stop(t0 + dur + 0.05);
 }
