@@ -5,8 +5,8 @@ A small always-on-top Windows desktop widget showing a 3D office diorama where e
 Workers animate according to what their session is doing: a raised hand means the terminal needs you,
 a little dance means the task is done.
 
-Status: early development. The state engine and the widget shell (grey-box office, capsule workers) work;
-3D models and animations come next.
+Status: working day to day. The 3D office, Termi workers, details cards, terminal focus, the receptionist's
+plan-usage card and the manager (opens the Claude app) are in; polish and an installer are in progress.
 
 ## How it works
 
@@ -23,7 +23,7 @@ Requires Node 24+ on Windows.
 
 ```sh
 npm install
-node spike/hooks.mjs install   # adds the hooks to ~/.claude/settings.json (backup made first)
+node tools/hooks.ts install     # hooks + usage status line in ~/.claude/settings.json (backup first; also in the tray)
 npm start                      # the widget; Ctrl+Alt+O shows/hides it
 ```
 
@@ -36,6 +36,6 @@ Other commands:
 | `npm test` / `npm run typecheck` | Unit tests / type check |
 | `node tools/demo.ts [port]` | Post a fake office scene |
 | `node tools/replay.ts <log.jsonl>` | Replay a hook log through the engine |
-| `node spike/hooks.mjs uninstall` | Remove the hooks again |
+| `node tools/hooks.ts uninstall` / `status` | Remove the hooks and status line again / show what's installed |
 
 Hook payloads include tool inputs (file contents, commands). They are kept in memory only and never leave the machine.

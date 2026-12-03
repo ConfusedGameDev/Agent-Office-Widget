@@ -3,13 +3,23 @@ import type { Snapshot } from '../core/types.ts';
 
 export type WindowMode = 'widget' | 'full';
 
+export type DockCorner = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
+export const DOCK_CORNERS: DockCorner[] = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
+/** Widget opacity choices in the tray (1 = solid). */
+export const OPACITIES = [1, 0.85, 0.7, 0.55];
+
 /** Persisted user settings (src/electron/settings.ts). */
 export interface Settings {
   /** Sounds on (decided 2026-12-03: on by default; mute button in the widget and full mode). */
   sounds: boolean;
+  dock: DockCorner;
+  /** Widget opacity; full mode is always solid. */
+  opacity: number;
+  /** Start with Windows (installed app only). */
+  startAtLogin: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { sounds: true };
+export const DEFAULT_SETTINGS: Settings = { sounds: true, dock: 'bottom-right', opacity: 1, startAtLogin: false };
 
 export interface OfficeApi {
   onSnapshot(cb: (s: Snapshot) => void): void;

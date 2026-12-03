@@ -1,4 +1,6 @@
 // Electron main process: state engine + event server + window manager + tray.
+import { hookStatusFile, installHooksFile, uninstallHooksFile } from '../hooksFile.ts';
+import { HOOK_EVENTS } from '../core/hookConfig.ts';
 import { app, dialog, globalShortcut, ipcMain, net, protocol, type Tray } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, normalize, sep } from 'node:path';
@@ -11,6 +13,7 @@ import { log } from './log.ts';
 import { focusClaudeApp, focusTerminal, identifyHookClient, stopTerminalHelper, warmTerminalHelper } from './terminal.ts';
 import { WindowManager } from './window.ts';
 import { getSettings, updateSettings } from './settings.ts';
+import type { Settings } from '../shared/ipc.ts';
 
 const PORT = Number(process.env.AGENT_OFFICE_PORT ?? 47800);
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -18,6 +21,64 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 let wm: WindowManager | undefined;
 let runtime: Runtime | undefined;
 let tray: Tray | undefined;
+let updateTrayMenu: ((s: Settings) => void) | undefined;
+
+/** Save a settings change and apply it everywhere (window, login item, renderer, tray menu). */
+function changeSettings(change: Partial<Settings>) {
+  const before = getSettings();
+  const s = updateSettings(change);
+  log('[settings]', JSON.stringify(change));
+  if (s.dock !== before.dock) wm?.setDock(s.dock);
+  if (s.opacity !== before.opacity) wm?.setOpacity(s.opacity);
+  if (s.startAtLogin !== before.startAtLogin) applyLoginItem(s.startAtLogin);
+  wm?.send(IPC.settings, s);
+  updateTrayMenu?.(s);
+}
+
+function hookSummary() {
+  try {
+    const s = hookStatusFile(PORT);
+    const hooks = s.missing.length === 0 ? 'on' : s.events.length ? `partly on (${s.events.length}/${HOOK_EVENTS.length})` : 'off';
+    return `Hooks: ${hooks} · status line: ${s.statusLine === 'ours' ? 'on' : s.statusLine === 'other' ? 'your own' : 'off'}`;
+  } catch {
+    return 'Hooks: settings.json unreadable';
+  }
+}
+
+/** Tray: install/repair or remove our hooks and status line, then say what happened. */
+async function runHooks(kind: 'install' | 'uninstall') {
+  if (kind === 'uninstall') {
+    const { response } = await dialog.showMessageBox({
+      type: 'question',
+      buttons: ['Uninstall', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Agent Office',
+      message: 'Remove the Agent Office hooks and status line from Claude Code?',
+      detail: "Only the widget's own entries are removed, and a backup of settings.json is made first. The office stops updating until you install them again.",
+    });
+    if (response !== 0) return;
+  }
+  try {
+    const r = kind === 'install' ? installHooksFile(PORT) : uninstallHooksFile(PORT);
+    log('[hooks]', kind, r.summary, r.backup ?? '');
+    updateTrayMenu?.(getSettings());
+    await dialog.showMessageBox({
+      type: 'info',
+      title: 'Agent Office',
+      message: r.summary,
+      detail: r.backup ? `Backup: ${r.backup}\nRunning sessions pick up the change right away.` : undefined,
+    });
+  } catch (err) {
+    log('[hooks]', kind, 'failed:', String(err));
+    dialog.showErrorBox('Agent Office', `Could not update Claude Code's settings.json:\n${String(err instanceof Error ? err.message : err)}`);
+  }
+}
+
+function applyLoginItem(on: boolean) {
+  if (!app.isPackaged) return; // a dev run would register electron.exe: installed app only
+  app.setLoginItemSettings({ openAtLogin: on });
+}
 let trayAlert = false;
 
 // The renderer loads its models from office://assets/<file>: Chromium's fetch (used by three's loaders)
@@ -78,7 +139,7 @@ async function start() {
     const devUrl = process.env.ELECTRON_RENDERER_URL;
     if (devUrl) win.loadURL(devUrl);
     else win.loadFile(join(here, '../renderer/index.html'));
-  });
+  }, { dock: getSettings().dock, opacity: getSettings().opacity });
 
   ipcMain.on(IPC.ready, (e) => {
     e.sender.send(IPC.settings, getSettings());
@@ -100,9 +161,7 @@ async function start() {
 
   ipcMain.on(IPC.openClaudeApp, () => void focusClaudeApp());
   ipcMain.on(IPC.setSounds, (_e, on: unknown) => {
-    if (typeof on !== 'boolean') return;
-    log('[settings] sounds', on ? 'on' : 'off');
-    wm?.send(IPC.settings, updateSettings({ sounds: on }));
+    if (typeof on === 'boolean') changeSettings({ sounds: on });
   });
 
   globalShortcut.register('Control+Alt+O', () => wm?.toggleVisible());
@@ -141,15 +200,27 @@ async function start() {
     }, Number(process.env.AGENT_OFFICE_CAPTURE_DELAY ?? 4000));
   }
 
-  tray = createTray({
-    toggleVisible: () => wm?.toggleVisible(),
-    openFull: () => {
-      wm?.show();
-      wm?.setMode('full');
+  const t = createTray(
+    {
+      toggleVisible: () => wm?.toggleVisible(),
+      openFull: () => {
+        wm?.show();
+        wm?.setMode('full');
+      },
+      quit: () => app.quit(),
+      change: changeSettings,
+      hookSummary,
+      installHooks: () => void runHooks('install'),
+      uninstallHooks: () => void runHooks('uninstall'),
+      canStartAtLogin: app.isPackaged,
+      debugUrl: `http://127.0.0.1:${PORT}/`,
     },
-    quit: () => app.quit(),
-    debugUrl: `http://127.0.0.1:${PORT}/`,
-  });
+    getSettings(),
+  );
+  tray = t.tray;
+  updateTrayMenu = t.update;
+  // Keep the login item in step with the saved setting (e.g. after reinstalling to another folder).
+  if (app.isPackaged) applyLoginItem(getSettings().startAtLogin);
 }
 
 app.on('window-all-closed', () => app.quit());

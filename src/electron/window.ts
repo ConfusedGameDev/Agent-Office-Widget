@@ -2,7 +2,7 @@
 // between widget mode (small, always on top, click-through outside the diorama) and full mode.
 // Transparency can't change after creation, so full mode keeps it and the renderer paints an opaque background.
 import { app, BrowserWindow, screen } from 'electron';
-import { IPC, type WindowMode } from '../shared/ipc.ts';
+import { IPC, type DockCorner, type WindowMode } from '../shared/ipc.ts';
 import { log } from './log.ts';
 
 const WIDGET = { width: 360, height: 240, margin: 16 };
@@ -12,8 +12,12 @@ export class WindowManager {
   readonly win: BrowserWindow;
   mode: WindowMode = 'widget';
   private interactive = false;
+  private dock: DockCorner;
+  private opacity: number;
 
-  constructor(preloadPath: string, load: (win: BrowserWindow) => void) {
+  constructor(preloadPath: string, load: (win: BrowserWindow) => void, opts: { dock: DockCorner; opacity: number }) {
+    this.dock = opts.dock;
+    this.opacity = opts.opacity;
     this.win = new BrowserWindow({
       ...this.widgetBounds(),
       frame: false,
@@ -29,6 +33,7 @@ export class WindowManager {
       webPreferences: { preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required' },
     });
     this.win.setAlwaysOnTop(true, 'floating');
+    this.win.setOpacity(this.opacity);
     this.win.setIgnoreMouseEvents(true, { forward: true });
     this.win.once('ready-to-show', () => this.win.showInactive());
     this.watchRenderer(load);
@@ -77,6 +82,7 @@ export class WindowManager {
       w.setAlwaysOnTop(false);
       w.setSkipTaskbar(false);
       w.setResizable(true);
+      w.setOpacity(1);
       w.setBounds({ x: Math.round(area.x + (area.width - width) / 2), y: Math.round(area.y + (area.height - height) / 2), width, height });
       w.show();
       w.focus();
@@ -84,6 +90,7 @@ export class WindowManager {
       if (w.isFullScreen()) w.setFullScreen(false);
       w.setResizable(false);
       w.setBounds(this.widgetBounds());
+      w.setOpacity(this.opacity);
       w.setAlwaysOnTop(true, 'floating');
       w.setSkipTaskbar(true);
       this.interactive = false;
@@ -107,12 +114,26 @@ export class WindowManager {
     else this.win.show();
   }
 
-  /** Docked to the bottom-right of the primary display (dock corner setting comes in M6). */
+  /** Move the widget to another corner of the primary display. */
+  setDock(corner: DockCorner) {
+    this.dock = corner;
+    if (this.mode === 'widget') this.win.setBounds(this.widgetBounds());
+  }
+
+  /** Widget opacity (full mode stays solid). */
+  setOpacity(o: number) {
+    this.opacity = o;
+    if (this.mode === 'widget') this.win.setOpacity(o);
+  }
+
+  /** Docked to a corner of the primary display's work area (settings.dock). */
   private widgetBounds() {
     const area = screen.getPrimaryDisplay().workArea;
+    const right = this.dock.endsWith('right');
+    const bottom = this.dock.startsWith('bottom');
     return {
-      x: area.x + area.width - WIDGET.width - WIDGET.margin,
-      y: area.y + area.height - WIDGET.height - WIDGET.margin,
+      x: right ? area.x + area.width - WIDGET.width - WIDGET.margin : area.x + WIDGET.margin,
+      y: bottom ? area.y + area.height - WIDGET.height - WIDGET.margin : area.y + WIDGET.margin,
       width: WIDGET.width,
       height: WIDGET.height,
     };

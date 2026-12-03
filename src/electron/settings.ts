@@ -1,21 +1,14 @@
 // User settings (PRD §3 tray controls), kept in %APPDATA%\agent-office-widget\settings.json.
-// Unknown or malformed values fall back to the defaults, so a hand-edited file can't break start-up.
 import { app } from 'electron';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/ipc.ts';
+import { sanitizeSettings as sanitize } from '../core/settings.ts';
 import { log } from './log.ts';
 
 const file = () => join(app.getPath('userData'), 'settings.json');
 
 let current: Settings | undefined;
-
-function sanitize(raw: unknown): Settings {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof Settings, unknown>>;
-  return {
-    sounds: typeof r.sounds === 'boolean' ? r.sounds : DEFAULT_SETTINGS.sounds,
-  };
-}
 
 export function getSettings(): Settings {
   if (current) return current;

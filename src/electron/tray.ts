@@ -1,5 +1,7 @@
-// Minimal tray (PRD §3). Full menu (dock corner, opacity, sounds, hooks...) comes in M6.
-import { Menu, Tray, nativeImage, shell } from 'electron';
+// Tray (PRD §3): show/hide, full office, dock corner, opacity, sounds, start at login, hooks, quit.
+// The menu is rebuilt from the settings whenever they change, so checkmarks never go stale.
+import { Menu, Tray, nativeImage, shell, type MenuItemConstructorOptions } from 'electron';
+import { DOCK_CORNERS, OPACITIES, type DockCorner, type Settings } from '../shared/ipc.ts';
 
 /** A 16×16 CRT-monitor glyph drawn as raw BGRA pixels, so no image file is needed. */
 function monitorIcon(casing = [242, 140, 40]) {
@@ -30,7 +32,55 @@ export interface TrayActions {
   toggleVisible(): void;
   openFull(): void;
   quit(): void;
+  /** Change settings (saved and applied by main). */
+  change(s: Partial<Settings>): void;
+  /** Start at login only works for the installed app (a dev run would register electron.exe). */
+  canStartAtLogin: boolean;
+  /** One line for the menu, e.g. "Hooks: on (15/15) · status line: ours". */
+  hookSummary(): string;
+  installHooks(): void;
+  uninstallHooks(): void;
   debugUrl: string;
+}
+
+const DOCK_LABEL: Record<DockCorner, string> = {
+  'bottom-right': 'Bottom right',
+  'bottom-left': 'Bottom left',
+  'top-right': 'Top right',
+  'top-left': 'Top left',
+};
+
+function menu(a: TrayActions, s: Settings): Menu {
+  const items: MenuItemConstructorOptions[] = [
+    { label: 'Show / Hide\tCtrl+Alt+O', click: a.toggleVisible },
+    { label: 'Open full office', click: a.openFull },
+    { type: 'separator' },
+    {
+      label: 'Dock corner',
+      submenu: DOCK_CORNERS.map((c) => ({ label: DOCK_LABEL[c], type: 'radio', checked: s.dock === c, click: () => a.change({ dock: c }) })),
+    },
+    {
+      label: 'Opacity',
+      submenu: OPACITIES.map((o) => ({ label: `${Math.round(o * 100)} %`, type: 'radio', checked: s.opacity === o, click: () => a.change({ opacity: o }) })),
+    },
+    { label: 'Sounds', type: 'checkbox', checked: s.sounds, click: () => a.change({ sounds: !s.sounds }) },
+    {
+      label: a.canStartAtLogin ? 'Start at login' : 'Start at login (installed app only)',
+      type: 'checkbox',
+      checked: s.startAtLogin,
+      enabled: a.canStartAtLogin,
+      click: () => a.change({ startAtLogin: !s.startAtLogin }),
+    },
+    { type: 'separator' },
+    { label: a.hookSummary(), enabled: false },
+    { label: 'Install / repair hooks', click: a.installHooks },
+    { label: 'Uninstall hooks…', click: a.uninstallHooks },
+    { type: 'separator' },
+    { label: 'State debug page', click: () => shell.openExternal(a.debugUrl) },
+    { type: 'separator' },
+    { label: 'Quit Agent Office', click: a.quit },
+  ];
+  return Menu.buildFromTemplate(items);
 }
 
 let icons: { normal: Electron.NativeImage; alert: Electron.NativeImage } | undefined;
@@ -54,18 +104,19 @@ export function setTrayAlert(tray: Tray, on: boolean) {
   }
 }
 
-export function createTray(a: TrayActions): Tray {
+export function createTray(a: TrayActions, s: Settings): { tray: Tray; update(s: Settings): void } {
   const tray = new Tray(getIcons().normal);
   tray.setToolTip('Agent Office (Ctrl+Alt+O)');
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'Show / Hide\tCtrl+Alt+O', click: a.toggleVisible },
-      { label: 'Open full office', click: a.openFull },
-      { label: 'State debug page', click: () => shell.openExternal(a.debugUrl) },
-      { type: 'separator' },
-      { label: 'Quit Agent Office', click: a.quit },
-    ]),
-  );
+  tray.setContextMenu(menu(a, s));
   tray.on('click', a.toggleVisible);
-  return tray;
+  // Rebuilt on every open as well, so the hook line is current (the file can change outside the app).
+  let last = s;
+  tray.on('right-click', () => tray.setContextMenu(menu(a, last)));
+  return {
+    tray,
+    update: (next) => {
+      last = next;
+      if (!tray.isDestroyed()) tray.setContextMenu(menu(a, next));
+    },
+  };
 }
