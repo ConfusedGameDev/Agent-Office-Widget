@@ -8,7 +8,8 @@ import { Details } from './details.ts';
 import { loadAssets, type Assets } from './assets.ts';
 import { buildModelOffice, buildOffice, type Office } from './office.ts';
 import { OfficeFx } from './officeFx.ts';
-import { play as playSound } from './sounds.ts';
+import { play as playSound, setMuted } from './sounds.ts';
+import { usageLevel } from '../core/usage.ts';
 import { Staff, type StaffId } from './staff.ts';
 
 declare global {
@@ -96,6 +97,7 @@ function apply(s: Snapshot) {
   updateBadge(s);
   details.update(s.agents);
   details.setUsage(s.usage);
+  staff.get('receptionist')!.setUsageIcon(usageLevel(s.usage));
   staff.get('receptionist')!.setAlert(s.agents.some((a) => a.state === 'escalated'));
   wake();
 }
@@ -178,9 +180,12 @@ function setInteractive(on: boolean) {
 }
 
 // In widget mode the window ignores the mouse but Electron forwards moves, so hovering can be detected.
+/** The badge row's buttons (mute) take clicks in the widget too. */
+const overHud = (e: MouseEvent) => !!(e.target as Element | null)?.closest?.('#mute');
+
 window.addEventListener('mousemove', (e) => {
   if (mode !== 'widget') return;
-  const over = overDiorama(e);
+  const over = overDiorama(e) || overHud(e);
   setInteractive(over || dragging);
   details.cursorInside(true);
   if (over) rig.cursorEntered();
@@ -265,6 +270,18 @@ window.addEventListener('keydown', (e) => {
   }
 });
 const flyHint = document.getElementById('fly')!;
+
+// Mute (decided 2026-12-03): sounds on by default; the setting lives in main and persists.
+const muteBtn = document.getElementById('mute') as HTMLButtonElement;
+let soundsOn = true;
+api.onSettings((s) => {
+  soundsOn = s.sounds;
+  setMuted(!s.sounds);
+  muteBtn.textContent = s.sounds ? '🔊' : '🔇';
+  muteBtn.title = s.sounds ? 'Mute sounds' : 'Unmute sounds';
+  muteBtn.classList.toggle('off', !s.sounds);
+});
+muteBtn.addEventListener('click', () => api.setSounds(!soundsOn));
 document.getElementById('back')!.addEventListener('click', () => api.setMode('widget'));
 
 // ---------------------------------------------------------------- loop

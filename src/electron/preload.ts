@@ -1,7 +1,7 @@
 // Exposes window.office to the renderer. Nothing else from Node or Electron reaches the page.
 import { contextBridge, ipcRenderer } from 'electron';
 import type { Snapshot } from '../core/types.ts';
-import { IPC, type OfficeApi, type WindowMode } from '../shared/ipc.ts';
+import { IPC, type OfficeApi, type Settings, type WindowMode } from '../shared/ipc.ts';
 
 const api: OfficeApi = {
   onSnapshot(cb) {
@@ -17,6 +17,10 @@ const api: OfficeApi = {
   acknowledge: (id) => ipcRenderer.send(IPC.ack, id),
   focusTerminal: (id) => ipcRenderer.send(IPC.focusTerminal, id),
   openClaudeApp: () => ipcRenderer.send(IPC.openClaudeApp),
+  onSettings(cb) {
+    ipcRenderer.on(IPC.settings, (_e, s: Settings) => cb(s));
+  },
+  setSounds: (on) => ipcRenderer.send(IPC.setSounds, on),
 };
 
 contextBridge.exposeInMainWorld('office', api);

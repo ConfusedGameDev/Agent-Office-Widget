@@ -1,9 +1,12 @@
 // Sounds (PRD §3), synthesised with WebAudio so the app ships no audio files: a soft chime on raise
-// hand, the bell ding on escalation, a short jingle when a task is done. Off by default except the
-// bell; the tray toggle comes in M6.
+// hand, the bell ding on escalation, a short jingle when a task is done. All on by default; the
+// mute button and the tray switch them all (settings.sounds, decided 2026-12-03).
 type Sound = 'chime' | 'bell' | 'jingle';
 
-export const SOUNDS_ON: Record<Sound, boolean> = { chime: false, bell: true, jingle: false };
+let muted = false;
+export function setMuted(on: boolean) {
+  muted = on;
+}
 const VOLUME = 0.18;
 
 let ctx: AudioContext | undefined;
@@ -43,7 +46,7 @@ const last = new Map<Sound, number>();
 
 /** Play a sound if it's enabled; repeats within 400 ms are dropped. Logged for the M4 check. */
 export function play(sound: Sound) {
-  if (!SOUNDS_ON[sound]) return;
+  if (muted) return;
   const now = performance.now();
   if (now - (last.get(sound) ?? -1e9) < 400) return;
   last.set(sound, now);

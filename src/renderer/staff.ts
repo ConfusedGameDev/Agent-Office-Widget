@@ -8,6 +8,45 @@ import type { Face } from './assetMaterials.ts';
 import type { Assets } from './assets.ts';
 import { managerSeat, receptionistSeat, type Spot } from './layout.ts';
 import { Termi, type Variant } from './termi.ts';
+import type { UsageLevel } from '../core/usage.ts';
+
+/** The receptionist's usage icon (decided 2026-12-03): current session over 85 / 90 / 95 %. */
+const USAGE_ICON: Record<UsageLevel, { emoji: string; ring: string }> = {
+  warning: { emoji: '⚠️', ring: '#f2b632' },
+  alert: { emoji: '🚨', ring: '#e0453a' },
+  nuclear: { emoji: '☢️', ring: '#9b2fd6' },
+};
+const iconCache = new Map<UsageLevel, THREE.SpriteMaterial>();
+
+function iconMaterial(level: UsageLevel) {
+  let m = iconCache.get(level);
+  if (m) return m;
+  const { emoji, ring } = USAGE_ICON[level];
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fffdf7';
+  g.beginPath();
+  g.arc(64, 58, 50, 0, Math.PI * 2);
+  g.moveTo(52, 104);
+  g.lineTo(64, 126);
+  g.lineTo(76, 104);
+  g.fill();
+  g.strokeStyle = ring;
+  g.lineWidth = 8;
+  g.beginPath();
+  g.arc(64, 58, 50, 0, Math.PI * 2);
+  g.stroke();
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '64px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+  g.fillText(emoji, 64, 62);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  m = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true });
+  iconCache.set(level, m);
+  return m;
+}
 
 export type StaffId = 'receptionist' | 'manager';
 
@@ -42,6 +81,8 @@ export class Staff {
   private t = 0;
   /** Someone is ringing the bell: look up (receptionist) instead of idling. */
   private alert = false;
+  private icon = new THREE.Sprite();
+  private iconLevel: UsageLevel | undefined;
 
   constructor(id: StaffId) {
     this.id = id;
@@ -55,6 +96,18 @@ export class Staff {
     hit.userData.staffId = id;
     this.group.add(hit);
     this.pickables.push(hit);
+    this.icon.visible = false;
+    this.icon.renderOrder = 10;
+    this.icon.position.y = 1.48; // over the seated head, like an agent's attention bubble
+    this.group.add(this.icon);
+  }
+
+  /** Receptionist only: the plan-usage icon over her head, or none. */
+  setUsageIcon(level: UsageLevel | undefined) {
+    if (level === this.iconLevel) return;
+    this.iconLevel = level;
+    this.icon.visible = !!level;
+    if (level) this.icon.material = iconMaterial(level);
   }
 
   useModel(assets: Assets) {
@@ -99,6 +152,12 @@ export class Staff {
       this.nextIdle = this.t + IDLE_MIN_S + Math.random() * (IDLE_MAX_S - IDLE_MIN_S);
     }
     t.update(dt);
+    if (this.iconLevel) {
+      // Pulses like an attention bubble; faster as it gets worse.
+      const speed = this.iconLevel === 'nuclear' ? 10 : this.iconLevel === 'alert' ? 7 : 4;
+      const s = 0.95 * (1 + Math.sin(this.t * speed) * 0.08);
+      this.icon.scale.set(s, s, 1);
+    }
     return Motion.Ambient;
   }
 

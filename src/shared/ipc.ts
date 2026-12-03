@@ -3,6 +3,14 @@ import type { Snapshot } from '../core/types.ts';
 
 export type WindowMode = 'widget' | 'full';
 
+/** Persisted user settings (src/electron/settings.ts). */
+export interface Settings {
+  /** Sounds on (decided 2026-12-03: on by default; mute button in the widget and full mode). */
+  sounds: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = { sounds: true };
+
 export interface OfficeApi {
   onSnapshot(cb: (s: Snapshot) => void): void;
   onMode(cb: (mode: WindowMode) => void): void;
@@ -15,6 +23,9 @@ export interface OfficeApi {
   focusTerminal(agentId: string): void;
   /** The manager's double-click: bring the Claude desktop app to the front, or start it. */
   openClaudeApp(): void;
+  /** Current settings now, and again whenever they change (tray or renderer). */
+  onSettings(cb: (s: Settings) => void): void;
+  setSounds(on: boolean): void;
 }
 
 export const IPC = {
@@ -27,4 +38,6 @@ export const IPC = {
   ready: 'office:ready',
   focusTerminal: 'office:focus-terminal',
   openClaudeApp: 'office:open-claude-app',
+  settings: 'office:settings',
+  setSounds: 'office:set-sounds',
 } as const;

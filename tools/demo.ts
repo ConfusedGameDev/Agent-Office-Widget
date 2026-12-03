@@ -1,5 +1,5 @@
 // Post a fake office scenario to a running engine/widget: one session per state worth seeing.
-// Usage: node tools/demo.ts [port] [escalate] [usage]   (default 47800; use a spare port, e.g. AGENT_OFFICE_PORT=47801, to keep real sessions out)
+// Usage: node tools/demo.ts [port] [escalate] [usage[=pct]]   (default 47800; use a spare port, e.g. AGENT_OFFICE_PORT=47801, to keep real sessions out)
 const port = Number(process.argv[2] ?? 47800);
 const url = `http://127.0.0.1:${port}/hook`;
 
@@ -61,7 +61,10 @@ if (process.argv.includes('escalate')) {
 }
 
 // Plan usage for the receptionist's card (status line input, PRD §5.7). Demo numbers.
-if (process.argv.includes('usage')) {
+// `usage` posts 37 % for the session; `usage=96` picks the session percentage (receptionist icon).
+const usageArg = process.argv.find((a) => a === 'usage' || a.startsWith('usage='));
+if (usageArg) {
+  const sessionPct = usageArg.includes('=') ? Number(usageArg.split('=')[1]) : 37;
   const now = Math.floor(Date.now() / 1000);
   await fetch(`http://127.0.0.1:${port}/statusline`, {
     method: 'POST',
@@ -69,7 +72,7 @@ if (process.argv.includes('usage')) {
     body: JSON.stringify({
       model: { display_name: 'Demo' },
       rate_limits: {
-        five_hour: { used_percentage: 37, resets_at: now + 2 * 3600 + 600 },
+        five_hour: { used_percentage: sessionPct, resets_at: now + 2 * 3600 + 600 },
         seven_day: { used_percentage: 74, resets_at: now + 4 * 86400 },
       },
     }),

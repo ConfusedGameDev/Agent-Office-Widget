@@ -10,6 +10,7 @@ import { createTray, setTrayAlert } from './tray.ts';
 import { log } from './log.ts';
 import { focusClaudeApp, focusTerminal, identifyHookClient, stopTerminalHelper, warmTerminalHelper } from './terminal.ts';
 import { WindowManager } from './window.ts';
+import { getSettings, updateSettings } from './settings.ts';
 
 const PORT = Number(process.env.AGENT_OFFICE_PORT ?? 47800);
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -80,6 +81,7 @@ async function start() {
   });
 
   ipcMain.on(IPC.ready, (e) => {
+    e.sender.send(IPC.settings, getSettings());
     e.sender.send(IPC.mode, wm!.mode);
     e.sender.send(IPC.snapshot, runtime!.snapshot());
   });
@@ -97,6 +99,11 @@ async function start() {
   });
 
   ipcMain.on(IPC.openClaudeApp, () => void focusClaudeApp());
+  ipcMain.on(IPC.setSounds, (_e, on: unknown) => {
+    if (typeof on !== 'boolean') return;
+    log('[settings] sounds', on ? 'on' : 'off');
+    wm?.send(IPC.settings, updateSettings({ sounds: on }));
+  });
 
   globalShortcut.register('Control+Alt+O', () => wm?.toggleVisible());
 

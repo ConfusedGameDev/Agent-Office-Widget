@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseRateLimits, UsageStore } from './usage.ts';
+import { parseRateLimits, UsageStore, usageLevel } from './usage.ts';
 
 // Shape from code.claude.com/docs/en/statusline ("Rate limit usage").
 const doc = {
@@ -47,4 +47,16 @@ test('store: latest report wins, windows past their reset drop out', () => {
   assert.equal(s.current(1000)?.windows.length, 2);
   assert.deepEqual(s.current(1738425600000)?.windows.map((w) => w.key), ['seven_day']);
   assert.equal(s.current(1000)?.updatedAt, 1000);
+});
+
+test('usage level follows the current-session window: >85 warning, >90 alert, >95 nuclear', () => {
+  const at = (pct: number, key = 'five_hour') => usageLevel({ updatedAt: 0, windows: [{ key, label: '', usedPct: pct }] });
+  assert.equal(at(85), undefined);
+  assert.equal(at(85.5), 'warning');
+  assert.equal(at(90), 'warning');
+  assert.equal(at(91), 'alert');
+  assert.equal(at(95), 'alert');
+  assert.equal(at(96), 'nuclear');
+  assert.equal(at(99, 'seven_day'), undefined); // weekly doesn't count
+  assert.equal(usageLevel(undefined), undefined);
 });

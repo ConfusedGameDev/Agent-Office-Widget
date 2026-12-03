@@ -75,3 +75,15 @@ export class UsageStore {
     return { ...this.last, windows: this.last.windows.filter((w) => w.resetsAt === undefined || w.resetsAt > now) };
   }
 }
+
+/** The receptionist's icon (decided 2026-12-03): current-session use over 85 / 90 / 95 %. */
+export type UsageLevel = 'warning' | 'alert' | 'nuclear';
+
+export function usageLevel(u: Usage | undefined): UsageLevel | undefined {
+  const pct = u?.windows.find((w) => w.key === 'five_hour')?.usedPct;
+  if (pct === undefined) return undefined;
+  if (pct > 95) return 'nuclear';
+  if (pct > 90) return 'alert';
+  if (pct > 85) return 'warning';
+  return undefined;
+}
