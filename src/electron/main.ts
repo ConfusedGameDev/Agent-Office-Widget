@@ -4,10 +4,11 @@ import { HOOK_EVENTS } from '../core/hookConfig.ts';
 import { app, dialog, globalShortcut, ipcMain, net, protocol, type Tray } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, normalize, sep } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import debugHtml from '../server/debug.html?raw';
 import { createRuntime, portInUseMessage, type Runtime } from '../runtime.ts';
-import { IPC, type WindowMode } from '../shared/ipc.ts';
+import { IPC, type DockCorner, type WindowMode } from '../shared/ipc.ts';
 import { createTray, setTrayAlert } from './tray.ts';
 import { log } from './log.ts';
 import { focusClaudeApp, focusTerminal, identifyHookClient, stopTerminalHelper, warmTerminalHelper } from './terminal.ts';
@@ -22,6 +23,24 @@ let wm: WindowManager | undefined;
 let runtime: Runtime | undefined;
 let tray: Tray | undefined;
 let updateTrayMenu: ((s: Settings) => void) | undefined;
+/** The dock-cycling shortcut that registered (another app may hold the first choice), for the tray. */
+let dockKey: string | undefined;
+
+/** Ctrl+Alt+P: move the widget to the next corner (clockwise from bottom right). */
+function registerDockShortcut() {
+  const cycle = () => {
+    const order: DockCorner[] = ['bottom-right', 'bottom-left', 'top-left', 'top-right'];
+    const i = order.indexOf(getSettings().dock);
+    changeSettings({ dock: order[(i + 1) % order.length] });
+  };
+  for (const key of ['Control+Alt+P', 'Control+Alt+Shift+P']) {
+    if (globalShortcut.register(key, cycle)) {
+      dockKey = key.replace('Control', 'Ctrl');
+      return;
+    }
+    log('[shortcut]', key, 'is taken by another app');
+  }
+}
 
 /** Save a settings change and apply it everywhere (window, login item, renderer, tray menu). */
 function changeSettings(change: Partial<Settings>) {
@@ -75,6 +94,40 @@ async function runHooks(kind: 'install' | 'uninstall') {
   }
 }
 
+/**
+ * First run on a PC: offer to connect to Claude Code (add the hooks and status line). Asked once;
+ * the tray's Install / repair does the same later. Skipped when the hooks are already there.
+ */
+async function offerHooks() {
+  if (getSettings().hooksAsked) return;
+  let missing = true;
+  try {
+    missing = hookStatusFile(PORT).events.length === 0;
+  } catch {
+    // unreadable settings.json: let the tray report it rather than ask here
+    return;
+  }
+  if (!missing) {
+    changeSettings({ hooksAsked: true });
+    return;
+  }
+  const claudeDir = existsSync(join(homedir(), '.claude'));
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    buttons: ['Connect', 'Not now'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'Agent Office',
+    message: 'Connect Agent Office to Claude Code?',
+    detail:
+      (claudeDir ? '' : "Claude Code doesn't seem to be set up on this PC yet (no .claude folder); you can still connect now.\n\n") +
+      "This adds small hooks (and, if you don't have one, a silent status line for plan usage) to ~/.claude/settings.json, " +
+      'so each Claude Code session shows up in the office. A backup is made first. You can undo it any time from the tray.',
+  });
+  changeSettings({ hooksAsked: true });
+  if (response === 0) await runHooks('install');
+}
+
 function applyLoginItem(on: boolean) {
   if (!app.isPackaged) return; // a dev run would register electron.exe: installed app only
   app.setLoginItemSettings({ openAtLogin: on });
@@ -83,6 +136,10 @@ let trayAlert = false;
 
 // The renderer loads its models from office://assets/<file>: Chromium's fetch (used by three's loaders)
 // can't read file:// pages' neighbours. Served from <app>/assets, or AGENT_OFFICE_ASSETS_DIR (tests).
+// The installed app is named "Agent Office", which would move its data folder; keep the one dev runs
+// use (%APPDATA%gent-office-widget: settings, log) so both share settings.
+app.setPath('userData', join(app.getPath('appData'), 'agent-office-widget'));
+
 protocol.registerSchemesAsPrivileged([{ scheme: 'office', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 function serveAssets() {
@@ -165,6 +222,7 @@ async function start() {
   });
 
   globalShortcut.register('Control+Alt+O', () => wm?.toggleVisible());
+  registerDockShortcut();
 
   // Dev hooks: AGENT_OFFICE_MODE=full starts in full mode; AGENT_OFFICE_CAPTURE=<file.png> saves a
   // screenshot after AGENT_OFFICE_CAPTURE_DELAY ms (default 4000) and quits. Used to check rendering.
@@ -213,6 +271,7 @@ async function start() {
       installHooks: () => void runHooks('install'),
       uninstallHooks: () => void runHooks('uninstall'),
       canStartAtLogin: app.isPackaged,
+      dockKey: () => dockKey,
       debugUrl: `http://127.0.0.1:${PORT}/`,
     },
     getSettings(),
@@ -221,6 +280,7 @@ async function start() {
   updateTrayMenu = t.update;
   // Keep the login item in step with the saved setting (e.g. after reinstalling to another folder).
   if (app.isPackaged) applyLoginItem(getSettings().startAtLogin);
+  if (!process.env.AGENT_OFFICE_CAPTURE) void offerHooks();
 }
 
 app.on('window-all-closed', () => app.quit());

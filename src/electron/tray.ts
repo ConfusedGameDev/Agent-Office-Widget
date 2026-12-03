@@ -36,6 +36,8 @@ export interface TrayActions {
   change(s: Partial<Settings>): void;
   /** Start at login only works for the installed app (a dev run would register electron.exe). */
   canStartAtLogin: boolean;
+  /** The dock-cycling shortcut, if one registered (shown in the menu). */
+  dockKey(): string | undefined;
   /** One line for the menu, e.g. "Hooks: on (15/15) · status line: ours". */
   hookSummary(): string;
   installHooks(): void;
@@ -56,7 +58,7 @@ function menu(a: TrayActions, s: Settings): Menu {
     { label: 'Open full office', click: a.openFull },
     { type: 'separator' },
     {
-      label: 'Dock corner',
+      label: a.dockKey() ? `Dock corner\t${a.dockKey()}` : 'Dock corner',
       submenu: DOCK_CORNERS.map((c) => ({ label: DOCK_LABEL[c], type: 'radio', checked: s.dock === c, click: () => a.change({ dock: c }) })),
     },
     {

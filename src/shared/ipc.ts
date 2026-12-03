@@ -17,9 +17,11 @@ export interface Settings {
   opacity: number;
   /** Start with Windows (installed app only). */
   startAtLogin: boolean;
+  /** The first-run "connect to Claude Code?" question was answered (asked once). */
+  hooksAsked: boolean;
 }
 
-export const DEFAULT_SETTINGS: Settings = { sounds: true, dock: 'bottom-right', opacity: 1, startAtLogin: false };
+export const DEFAULT_SETTINGS: Settings = { sounds: true, dock: 'bottom-right', opacity: 1, startAtLogin: false, hooksAsked: false };
 
 export interface OfficeApi {
   onSnapshot(cb: (s: Snapshot) => void): void;

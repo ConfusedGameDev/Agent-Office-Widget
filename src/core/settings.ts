@@ -9,5 +9,6 @@ export function sanitizeSettings(raw: unknown): Settings {
     dock: DOCK_CORNERS.includes(r.dock as DockCorner) ? (r.dock as DockCorner) : DEFAULT_SETTINGS.dock,
     opacity: OPACITIES.includes(r.opacity as number) ? (r.opacity as number) : DEFAULT_SETTINGS.opacity,
     startAtLogin: typeof r.startAtLogin === 'boolean' ? r.startAtLogin : DEFAULT_SETTINGS.startAtLogin,
+    hooksAsked: typeof r.hooksAsked === 'boolean' ? r.hooksAsked : DEFAULT_SETTINGS.hooksAsked,
   };
 }

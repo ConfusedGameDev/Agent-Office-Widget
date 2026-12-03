@@ -19,7 +19,8 @@
     "assets:check": "node tools/validate-assets.ts",
     "assets:build": "node tools/optimize-assets.ts && node tools/validate-assets.ts",
     "layout:export": "node tools/export-layout.ts",
-    "assets:view": "vite --config tools/asset-viewer/vite.config.ts"
+    "assets:view": "vite --config tools/asset-viewer/vite.config.ts",
+    "dist": "electron-vite build && electron-builder --win nsis"
   },
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",
@@ -28,6 +29,7 @@
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
     "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
@@ -35,5 +37,32 @@
   "dependencies": {
     "three": "^0.187.0"
   },
-  "main": "out/main/index.js"
+  "main": "out/main/index.js",
+  "build": {
+    "appId": "com.confusedgamedev.agentoffice",
+    "productName": "Agent Office",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**",
+      "assets/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Agent Office",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "AgentOffice-Setup-${version}.exe"
+    }
+  }
 }

@@ -10,8 +10,8 @@ test('first run and junk files get the defaults (sounds on)', () => {
 });
 
 test('valid values are kept, bad ones fall back one by one', () => {
-  const s = sanitizeSettings({ sounds: false, dock: 'top-left', opacity: 0.7, startAtLogin: true });
-  assert.deepEqual(s, { sounds: false, dock: 'top-left', opacity: 0.7, startAtLogin: true });
-  const bad = sanitizeSettings({ sounds: 'yes', dock: 'middle', opacity: 0.3, startAtLogin: 1, extra: 5 });
+  const s = sanitizeSettings({ sounds: false, dock: 'top-left', opacity: 0.7, startAtLogin: true, hooksAsked: true });
+  assert.deepEqual(s, { sounds: false, dock: 'top-left', opacity: 0.7, startAtLogin: true, hooksAsked: true });
+  const bad = sanitizeSettings({ sounds: 'yes', dock: 'middle', opacity: 0.3, startAtLogin: 1, hooksAsked: 'no', extra: 5 });
   assert.deepEqual(bad, DEFAULT_SETTINGS);
 });

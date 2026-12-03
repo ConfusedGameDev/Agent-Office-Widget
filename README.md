@@ -17,14 +17,21 @@ plan-usage card and the manager (opens the Claude app) are in; polish and an ins
   running, delegating, error, raise hand, escalated, dancing, …), plus a transcript watcher for model and context size.
 - `src/electron/` + `src/renderer/` are the Electron app and the three.js office.
 
-## Run
+## Install
+
+Download `AgentOffice-Setup-<version>.exe` (built with `npm run dist`, into `dist/`) and run it: it installs for
+your user only (no admin), adds a Start menu entry and starts the app. On first launch it asks to connect to
+Claude Code (adds the hooks and status line, backup first). Needs Windows 10/11 and Claude Code.
+The installer isn't code-signed yet, so Windows SmartScreen asks once: *More info → Run anyway*.
+
+## Run from source
 
 Requires Node 24+ on Windows.
 
 ```sh
 npm install
 node tools/hooks.ts install     # hooks + usage status line in ~/.claude/settings.json (backup first; also in the tray)
-npm start                      # the widget; Ctrl+Alt+O shows/hides it
+npm start                      # the widget; Ctrl+Alt+O shows/hides it, Ctrl+Alt+P moves it to the next corner
 ```
 
 Other commands:
